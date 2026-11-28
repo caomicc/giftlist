@@ -15,7 +15,6 @@ import { Badge } from '@/components/ui/badge'
 import { GiftTagBadges } from './gift-tags'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Textarea } from '@/components/ui/textarea'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import {
   ExternalLink,
@@ -141,7 +140,7 @@ const GiftItemDrawer: React.FC<GiftItemDrawerProps> = ({
       <Drawer open={open} onOpenChange={onOpenChange} direction={isDesktop ? 'right' : 'bottom'}>
         <DrawerContent
           className={cn(
-            'overflow-y-auto overflow-x-hidden flex flex-col',
+            'overflow-x-hidden flex flex-col',
             isDesktop ? 'sm:max-w-lg h-full' : 'max-h-[85vh] rounded-t-3xl'
           )}
         >
@@ -195,7 +194,9 @@ const GiftItemDrawer: React.FC<GiftItemDrawerProps> = ({
             </div>
           </DrawerHeader>
 
-          <ScrollArea className="flex-1 px-4">
+          {/* The body scrolls, never the drawer: vaul sets touch-action:none on the drawer, so phones
+              couldn't scroll a tall gift down to its Edit/Archive/Delete. The footer stays pinned. */}
+          <div className="flex-1 min-h-0 overflow-y-auto px-4">
             <div className="py-4 space-y-6">
               {/* Image and OG Preview */}
               {(item.og_image || item.image_url) && (
@@ -381,7 +382,7 @@ const GiftItemDrawer: React.FC<GiftItemDrawerProps> = ({
                 )}
               </div>
             </div>
-          </ScrollArea>
+          </div>
 
           <DrawerFooter className="border-t">
             <div className="flex flex-wrap gap-2">

@@ -5,6 +5,7 @@ test.describe.configure({ mode: 'serial' })
 
 const uniqueName = () => `E2E ${test.info().testId} ${Date.now()}`
 const ALEX_LIST = "Alex's wishlist"
+const ALEX_LIST_ID = '00000000-0000-4000-8000-000000000101'
 
 async function addGift(page: Page, name: string) {
   await page.getByPlaceholder('Paste a link or type a gift').fill(name)
@@ -291,5 +292,25 @@ test.describe('on a phone', () => {
     await expect(drawer).toHaveAttribute('data-vaul-drawer-direction', 'bottom')
     await expect(drawer.getByText(`Purchased by ${SEED.riley.name}`)).toHaveCount(0)
     await expect(drawer.getByText(`Claimed by ${SEED.riley.name}`)).toBeVisible()
+  })
+
+  // Touch can't scroll vaul's drawer element (touch-action: none), so the footer must never need scrolling to
+  test('a long gift’s drawer keeps Edit, Archive and Delete on screen', async ({ page }) => {
+    await signInAs(page, SEED.alex.email)
+    const name = uniqueName()
+    const res = await page.request.post('/api/gift-items', {
+      data: { name, description: 'A long description. '.repeat(120), owner_id: SEED.alex.id, list_id: ALEX_LIST_ID },
+    })
+    const { giftItem } = await res.json()
+    try {
+      await page.reload()
+      await page.getByRole('button', { name, exact: true }).click()
+      const drawer = page.getByRole('dialog', { name })
+      for (const label of ['Edit', 'Archive item', 'Delete']) {
+        await expect(drawer.getByRole('button', { name: label, exact: true })).toBeInViewport({ ratio: 1 })
+      }
+    } finally {
+      await page.request.delete(`/api/gift-items?id=${giftItem.id}`)
+    }
   })
 })
