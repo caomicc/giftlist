@@ -35,7 +35,7 @@ EMAIL_FROM=your-email@gmail.com
 
 ### 3. Update Security Settings
 ```env
-VERCEL_URL=http://localhost:3000  # Change for production
+NEXTAUTH_URL=http://localhost:3000  # https://www.meeplist.com in production
 NEXTAUTH_SECRET=generate-a-random-secret-key-here
 ```
 
@@ -150,7 +150,7 @@ export default async function Header() {
 ## Production Deployment
 1. Run both database migration scripts in production
 2. Set up your production email service (if using magic links)
-3. Update `NEXTAUTH_URL` to your production domain
+3. Set `NEXTAUTH_URL` to `https://www.meeplist.com`
 4. Generate a strong `NEXTAUTH_SECRET` (use: `openssl rand -base64 32`)
 5. Ensure your Neon database has both auth migration scripts applied
 

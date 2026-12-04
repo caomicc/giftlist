@@ -14,7 +14,10 @@ Any changes you make to your deployed app will be automatically pushed to this r
 
 Your project is live at:
 
-**[https://vercel.com/cameron-omicciolis-projects/v0-family-gift-app](https://vercel.com/cameron-omicciolis-projects/v0-family-gift-app)**
+**[https://www.meeplist.com](https://www.meeplist.com)**
+
+AI agents (Claude Code, Hermes) connect to the MCP server at `https://www.meeplist.com/api/mcp` with a token from the profile page.
+Use the `www` URL: `meeplist.com` and `meeplist.vercel.app` redirect to it, and the redirect drops the `Authorization` header.
 
 ## Build your app
 

@@ -110,13 +110,14 @@ lib/
 
 ## Environment Variables Required
 - `NEON_DATABASE_URL`: PostgreSQL connection string
-- `NEXTAUTH_URL`: Base URL for magic link generation
+- `NEXTAUTH_URL`: Base URL for links in emails (magic links, suggestions, digest). Production: `https://www.meeplist.com` (include the scheme)
 - `RAPID_API_KEY` (required for Amazon products): RapidAPI key for Amazon API Scraping service. Get one at https://rapidapi.com/letscrape-6bRBa3QguO5/api/amazon-api-scraping
 - Email service configuration (check `lib/email.ts` for specifics)
 - `CRON_SECRET`: Vercel Cron sends it to `/api/cron/digest` (the daily new-gifts email, scheduled in `vercel.json`, sent only to users with `digest_opt_in`)
 
 ## Agent access (MCP)
 - `/api/mcp` is a stateless MCP server (Streamable HTTP) for Claude Code, Hermes and other MCP clients.
+- Production URL: `https://www.meeplist.com/api/mcp`. Use `www`: `meeplist.com` and `meeplist.vercel.app` 308-redirect to it, and clients drop the `Authorization` header on a cross-host redirect, so they get a 401. The profile page's setup snippet uses the page's own origin, so it already gives the `www` URL.
 - Agents authenticate with a token from the profile page, sent as `Authorization: Bearer <token>`. A token is a `sessions` row with a `name`, so `getSession()` accepts it on every API route.
 - Routes that change how you sign in (passwords, tokens) use `getBrowserSession()`, which rejects agent tokens.
 - MCP tools call the existing route handlers in-process, so permission checks and the surprise-list scrub apply unchanged.
