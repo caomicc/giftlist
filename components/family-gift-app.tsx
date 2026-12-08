@@ -8,15 +8,13 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Badge } from "@/components/ui/badge"
 import { AlertCircle } from 'lucide-react'
 import { useGiftData, type NewGiftItem, type GiftItemUpdate } from "@/hooks/useGiftData"
-import type { GiftItem, List } from "@/lib/neon"
+import type { GiftItem, Member, UserList } from "@/lib/neon"
 import { useSuggestionData } from "@/hooks/useSuggestionData"
-import { TooltipProvider } from "@/components/ui/tooltip"
 import { Button } from "@/components/ui/button"
 import { toast } from "sonner"
 import { useConfirm } from "./confirm-dialog"
 import { useI18n, formatMessage } from "./i18n-provider"
 
-// Import our new components
 import AddGiftForm from "./add-gift-form"
 import EditGiftDialog from "./edit-gift-dialog"
 import ListManagement, { type NewListData, type ListFields, type ListPermissionInput } from "./list-management"
@@ -35,21 +33,15 @@ async function fetchListPermissions(listId: string) {
   return response.json()
 }
 
-interface User {
-  id: string
-  name: string
-  email: string
-}
-
 interface FamilyGiftAppProps {
-  currentUser: User
+  currentUser: Member
 }
 
 export default function FamilyGiftApp({ currentUser }: FamilyGiftAppProps) {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [editingItem, setEditingItem] = useState<GiftItem | null>(null)
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
-  const [userLists, setUserLists] = useState<(List & { item_count?: number })[]>([]) // GET /api/lists rows
+  const [userLists, setUserLists] = useState<UserList[]>([])
   // Lists load separately from gifts; only a successful lists fetch can say "this user has none".
   const [listsLoaded, setListsLoaded] = useState(false)
   // The first lists fetch has finished, either way (gifts can't be grouped under their lists before that)
@@ -106,7 +98,7 @@ export default function FamilyGiftApp({ currentUser }: FamilyGiftAppProps) {
   // Fetch the user's lists (again whenever listsReload changes)
   useEffect(() => {
     let ignore = false
-    fetch('/api/lists', { credentials: 'include' })
+    fetch('/api/lists')
       .then(response => {
         if (response.ok) return response.json()
         if (response.status !== 401) console.warn('Failed to fetch lists with status:', response.status)
@@ -129,14 +121,12 @@ export default function FamilyGiftApp({ currentUser }: FamilyGiftAppProps) {
     fetch('/api/lists', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
       body: JSON.stringify({
         name: currentUser.name
           ? formatMessage(tLists.defaultName || "{{name}}'s list", { name: currentUser.name })
           : (tLists.defaultNameNoName || 'My list'),
         description: null,
         is_public: false,
-        is_visible: true
       }),
     })
       .then(response => {
@@ -236,7 +226,7 @@ export default function FamilyGiftApp({ currentUser }: FamilyGiftAppProps) {
 
   const handleGiftCardPurchase = async (itemId: string, amount: number) => {
     try {
-      await addGiftCardPurchase(itemId, currentUser.id, amount)
+      await addGiftCardPurchase(itemId, amount)
       toast.success(tGifts.giftCard?.purchaseDialog?.success || 'Contribution recorded')
     } catch (err) {
       console.error("Failed to add gift card purchase", err)
@@ -276,79 +266,22 @@ export default function FamilyGiftApp({ currentUser }: FamilyGiftAppProps) {
     setSuggestTargetUserId(null)
   }
 
-  const handleCreateSuggestion = async (suggestionData: Parameters<typeof createSuggestion>[0]) => {
-    await createSuggestion(suggestionData)
-  }
-
   const handleApproveSuggestion = async (suggestionId: string, listId: string) => {
     await approveSuggestion(suggestionId, listId)
     // Refetch gift items to show the newly added item
     await refetchGifts()
   }
 
-  const handleDenySuggestion = async (suggestionId: string, reason?: string) => {
-    await denySuggestion(suggestionId, reason)
-  }
-
-  const handleDeleteSuggestion = async (suggestionId: string) => {
-    await deleteSuggestion(suggestionId)
-  }
-
-  // List management handlers
-  /** Creates a list and its visibility rules. True only when both saved. */
+  /** Creates a list with its visibility rules (one request: the list never exists without them). */
   const handleCreateList = async (listData: NewListData): Promise<boolean> => {
-    const tLists = translations.lists || {}
     setIsSubmitting(true)
     try {
-      // Extract visibility settings
-      const { visibility_mode, selected_users, ...restListData } = listData
-
-      // Create the list first
       const response = await fetch('/api/lists', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(restListData),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(listData),
       })
-
-      if (!response.ok) {
-        const error = await response.json()
-        throw new Error(error.error || 'Failed to create list')
-      }
-
-      const newList = await response.json()
-
-      // Set permissions only if NOT in "visible to all" mode
-      if (visibility_mode !== 'all') {
-        // Only store exceptions to the default:
-        // - "hidden_from" mode: store can_view=false for selected users
-        // - "visible_to" mode: store can_view=true for selected users
-        const permissions = selected_users.map((userId: string) => ({
-          user_id: userId,
-          can_view: visibility_mode === "visible_to" // true for visible_to, false for hidden_from
-        }))
-
-        const permissionsResponse = await fetch(`/api/lists/${newList.id}/permissions`, {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ permissions }),
-        })
-        if (!permissionsResponse.ok) {
-          // Without its rules the new list would be visible to everyone: remove it so a retry starts clean
-          const removed = await fetch(`/api/lists/${newList.id}`, { method: 'DELETE' }).then(r => r.ok, () => false)
-          if (!removed) {
-            // It exists and everyone can see it. Say so, and close the dialog: a retry would make a duplicate.
-            reloadLists()
-            toast.error(tLists.toasts?.createdNotPrivate || 'List created, but its privacy didn’t save: everyone can see it. Edit it to try again.')
-            return true
-          }
-          toast.error(tLists.toasts?.permissionsFailed || 'Couldn’t save who can see this list. Try again.')
-          return false
-        }
-      }
+      if (!response.ok) throw new Error(`Failed to create list (${response.status})`)
 
       reloadLists()
       toast.success(tLists.toasts?.created || 'List created')
@@ -364,7 +297,6 @@ export default function FamilyGiftApp({ currentUser }: FamilyGiftAppProps) {
 
   /** Saves a list's details and visibility rules. True only when both saved. */
   const handleUpdateList = async (listId: string, listData: ListFields, permissions: ListPermissionInput[]): Promise<boolean> => {
-    const tLists = translations.lists || {}
     setIsSubmitting(true)
     try {
       const response = await fetch(`/api/lists/${listId}`, {
@@ -375,10 +307,7 @@ export default function FamilyGiftApp({ currentUser }: FamilyGiftAppProps) {
         body: JSON.stringify(listData),
       })
 
-      if (!response.ok) {
-        const error = await response.json()
-        throw new Error(error.error || 'Failed to update list')
-      }
+      if (!response.ok) throw new Error(`Failed to update list (${response.status})`)
 
       // Update permissions
       const permissionsResponse = await fetch(`/api/lists/${listId}/permissions`, {
@@ -419,8 +348,9 @@ export default function FamilyGiftApp({ currentUser }: FamilyGiftAppProps) {
       })
 
       if (!response.ok) {
-        const error = await response.json()
-        toast.error(error.error || tLists.deleteConfirm?.error || 'Failed to delete list')
+        // The API explains a refusal (a list that still has gifts); a crash has no JSON
+        const { error } = await response.json().catch(() => ({}))
+        toast.error(error || tLists.deleteConfirm?.error || 'Failed to delete list')
         return
       }
 
@@ -435,12 +365,6 @@ export default function FamilyGiftApp({ currentUser }: FamilyGiftAppProps) {
     }
   }
 
-
-  // Helper functions
-  const getCurrentMember = () => currentUser
-  const getOtherMembers = () => users.filter(u => u.id !== currentUser.id)
-  const getActiveMyGifts = () => giftItems.filter(item => item.owner_id === currentUser.id && !item.archived)
-  const getArchivedMyGifts = () => giftItems.filter(item => item.owner_id === currentUser.id && item.archived)
 
   // Loading state: the skeleton mirrors the real layout (greeting, then the list card)
   if (loading) {
@@ -485,130 +409,126 @@ export default function FamilyGiftApp({ currentUser }: FamilyGiftAppProps) {
     )
   }
 
-  const currentMember = getCurrentMember()
-  const activeMyGifts = getActiveMyGifts()
-  const archivedMyGifts = getArchivedMyGifts()
+  const myGifts = giftItems.filter(item => item.owner_id === currentUser.id)
 
   return (
-    <TooltipProvider>
-      <div className="container mx-auto max-w-xl w-full">
-        {/* Header */}
-        <div className="flex items-end justify-between mb-4 md:mb-6 px-4 md:px-0">
-          <div className="flex items-center gap-3">
-            <div>
-              <h1 className="text-2xl font-medium tracking-tight text-balance">
-                {formatMessage(t.welcome || "Hi, {{name}}!", { name: currentMember?.name || '' })}
-              </h1>
-            </div>
+    <div className="container mx-auto max-w-xl w-full">
+      {/* Header */}
+      <div className="flex items-end justify-between mb-4 md:mb-6 px-4 md:px-0">
+        <div className="flex items-center gap-3">
+          <div>
+            <h1 className="text-2xl font-medium tracking-tight text-balance">
+              {formatMessage(t.welcome || "Hi, {{name}}!", { name: currentUser.name || '' })}
+            </h1>
           </div>
         </div>
-
-        <Card className={'bg-card text-card-foreground flex flex-col gap-6 rounded-t-3xl h-full rounded-b-none md:rounded-b-xl md:rounded-xl border-none md:border py-6 md:py-4 shadow-none md:shadow-sm'}>
-          <CardContent className="px-6 md:px-3">
-            <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-              {/* Content-sized tabs, so "Suggestions" and its count fit on a phone */}
-              <TabsList className="flex w-full">
-                <TabsTrigger value="my-list" className="flex-auto">{t.tabs?.myGiftList || 'My Gift List'}</TabsTrigger>
-                <TabsTrigger value="family-lists" className="flex-auto">{t.tabs?.familyLists || 'Family Lists'}</TabsTrigger>
-                <TabsTrigger value="suggestions" className="flex-auto flex items-center gap-1">
-                  <span>{t.tabs?.suggestions || 'Suggestions'}</span>
-                  {pendingCount > 0 && (
-                    <Badge className="bg-destructive text-destructive-foreground text-xs px-1.5 py-0 min-w-[18px] h-[18px]">
-                      {pendingCount}
-                    </Badge>
-                  )}
-                </TabsTrigger>
-              </TabsList>
-
-              {/* My Gift List Tab */}
-              <TabsContent value="my-list" className="space-y-6 mb-0 md:mb-6">
-
-                <AddGiftForm
-                  currentUser={currentUser}
-                  userLists={userLists}
-                  onAddGiftItem={handleAddGiftItem}
-                  fetchOGData={fetchOGData}
-                  isSubmitting={isSubmitting}
-                />
-
-                <MyGiftsList
-                  currentUser={currentUser}
-                  userLists={userLists}
-                  listsLoading={!listsSettled}
-                  activeMyGifts={activeMyGifts}
-                  archivedMyGifts={archivedMyGifts}
-                  onEdit={handleEditGiftItem}
-                  onDelete={handleRemoveGiftItem}
-                  onArchive={handleArchiveItem}
-                  onEditList={setEditingListId}
-                />
-
-                <ListManagement
-                  userLists={userLists}
-                  otherMembers={getOtherMembers()}
-                  onCreateList={handleCreateList}
-                  onUpdateList={handleUpdateList}
-                  onDeleteList={handleDeleteList}
-                  fetchListPermissions={fetchListPermissions}
-                  isSubmitting={isSubmitting}
-                  editingListId={editingListId}
-                  onEditingListIdChange={setEditingListId}
-                />
-              </TabsContent>
-
-              {/* Family Lists Tab */}
-              <TabsContent value="family-lists" className="space-y-6 mb-0 md:mb-6">
-
-                <FamilyGiftsList
-                  currentUser={currentUser}
-                  users={users}
-                  giftItems={giftItems}
-                  onTogglePurchase={handleTogglePurchase}
-                  onGiftCardPurchase={handleGiftCardPurchase}
-                  onSuggestGift={handleOpenSuggestDialog}
-                />
-              </TabsContent>
-
-              {/* Suggestions Tab */}
-              <TabsContent value="suggestions" className="space-y-6 mb-0 md:mb-6">
-                <SuggestionsView
-                  incomingSuggestions={incomingSuggestions}
-                  outgoingSuggestions={outgoingSuggestions}
-                  userLists={userLists}
-                  pendingCount={pendingCount}
-                  onApprove={handleApproveSuggestion}
-                  onDeny={handleDenySuggestion}
-                  onDelete={handleDeleteSuggestion}
-                />
-              </TabsContent>
-            </Tabs>
-          </CardContent>
-        </Card>
-
-        {/* Edit Gift Dialog */}
-        <EditGiftDialog
-          key={editingItem?.id ?? 'none'} // fresh form per gift
-          editingItem={editingItem}
-          userLists={userLists}
-          isOpen={isEditDialogOpen}
-          onOpenChange={setIsEditDialogOpen}
-          onUpdateGiftItem={handleUpdateGiftItem}
-          fetchOGData={fetchOGData}
-          isSubmitting={isSubmitting}
-        />
-
-        {/* Suggest Gift Dialog */}
-        <SuggestGiftDialog
-          key={suggestDialogKey}
-          isOpen={suggestDialogOpen}
-          onClose={handleCloseSuggestDialog}
-          currentUser={currentUser}
-          familyMembers={users}
-          targetUserId={suggestTargetUserId}
-          onSubmit={handleCreateSuggestion}
-          fetchOGData={fetchOGData}
-        />
       </div>
-    </TooltipProvider>
+
+      <Card className={'bg-card text-card-foreground flex flex-col gap-6 rounded-t-3xl h-full rounded-b-none md:rounded-b-xl md:rounded-xl border-none md:border py-6 md:py-4 shadow-none md:shadow-sm'}>
+        <CardContent className="px-6 md:px-3">
+          <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
+            {/* Content-sized tabs, so "Suggestions" and its count fit on a phone */}
+            <TabsList className="flex w-full">
+              <TabsTrigger value="my-list" className="flex-auto">{t.tabs?.myGiftList || 'My Gift List'}</TabsTrigger>
+              <TabsTrigger value="family-lists" className="flex-auto">{t.tabs?.familyLists || 'Family Lists'}</TabsTrigger>
+              <TabsTrigger value="suggestions" className="flex-auto flex items-center gap-1">
+                <span>{t.tabs?.suggestions || 'Suggestions'}</span>
+                {pendingCount > 0 && (
+                  <Badge className="bg-destructive text-destructive-foreground text-xs px-1.5 py-0 min-w-[18px] h-[18px]">
+                    {pendingCount}
+                  </Badge>
+                )}
+              </TabsTrigger>
+            </TabsList>
+
+            {/* My Gift List Tab */}
+            <TabsContent value="my-list" className="space-y-6 mb-0 md:mb-6">
+
+              <AddGiftForm
+                currentUser={currentUser}
+                userLists={userLists}
+                onAddGiftItem={handleAddGiftItem}
+                fetchOGData={fetchOGData}
+                isSubmitting={isSubmitting}
+              />
+
+              <MyGiftsList
+                currentUser={currentUser}
+                userLists={userLists}
+                listsLoading={!listsSettled}
+                activeMyGifts={myGifts.filter(item => !item.archived)}
+                archivedMyGifts={myGifts.filter(item => item.archived)}
+                onEdit={handleEditGiftItem}
+                onDelete={handleRemoveGiftItem}
+                onArchive={handleArchiveItem}
+                onEditList={setEditingListId}
+              />
+
+              <ListManagement
+                userLists={userLists}
+                otherMembers={users.filter(u => u.id !== currentUser.id)}
+                onCreateList={handleCreateList}
+                onUpdateList={handleUpdateList}
+                onDeleteList={handleDeleteList}
+                fetchListPermissions={fetchListPermissions}
+                isSubmitting={isSubmitting}
+                editingListId={editingListId}
+                onEditingListIdChange={setEditingListId}
+              />
+            </TabsContent>
+
+            {/* Family Lists Tab */}
+            <TabsContent value="family-lists" className="space-y-6 mb-0 md:mb-6">
+
+              <FamilyGiftsList
+                currentUser={currentUser}
+                users={users}
+                giftItems={giftItems}
+                onTogglePurchase={handleTogglePurchase}
+                onGiftCardPurchase={handleGiftCardPurchase}
+                onSuggestGift={handleOpenSuggestDialog}
+              />
+            </TabsContent>
+
+            {/* Suggestions Tab */}
+            <TabsContent value="suggestions" className="space-y-6 mb-0 md:mb-6">
+              <SuggestionsView
+                incomingSuggestions={incomingSuggestions}
+                outgoingSuggestions={outgoingSuggestions}
+                userLists={userLists}
+                pendingCount={pendingCount}
+                onApprove={handleApproveSuggestion}
+                onDeny={denySuggestion}
+                onDelete={deleteSuggestion}
+              />
+            </TabsContent>
+          </Tabs>
+        </CardContent>
+      </Card>
+
+      {/* Edit Gift Dialog */}
+      <EditGiftDialog
+        key={editingItem?.id ?? 'none'} // fresh form per gift
+        editingItem={editingItem}
+        userLists={userLists}
+        isOpen={isEditDialogOpen}
+        onOpenChange={setIsEditDialogOpen}
+        onUpdateGiftItem={handleUpdateGiftItem}
+        fetchOGData={fetchOGData}
+        isSubmitting={isSubmitting}
+      />
+
+      {/* Suggest Gift Dialog */}
+      <SuggestGiftDialog
+        key={suggestDialogKey}
+        isOpen={suggestDialogOpen}
+        onClose={handleCloseSuggestDialog}
+        currentUser={currentUser}
+        familyMembers={users}
+        targetUserId={suggestTargetUserId}
+        onSubmit={createSuggestion}
+        fetchOGData={fetchOGData}
+      />
+    </div>
   )
 }

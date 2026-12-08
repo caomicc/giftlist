@@ -64,8 +64,7 @@
   "toasts": {
     "permissionsFailed": "Couldn’t save who can see this list. Try again.",
     "created": "List created",
-    "saved": "List saved",
-    "createdNotPrivate": "List created, but its privacy didn’t save: everyone can see it. Edit it to try again."
+    "saved": "List saved"
   },
   "newList": "New list",
   "deleteList": "Delete list"

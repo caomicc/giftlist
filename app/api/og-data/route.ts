@@ -4,40 +4,22 @@ import { NextRequest, NextResponse } from 'next/server'
 import * as cheerio from 'cheerio'
 import { fetchAmazonProduct } from '@/lib/amazon'
 
-// Helper function to extract basic info from URLs when direct fetching fails
+/** Etsy blocks scraping, so read the title off the listing URL (/listing/<id>/<slug>). */
 function extractBasicDataFromUrl(url: URL) {
-  const hostname = url.hostname.toLowerCase()
-  const pathname = url.pathname
+  const pathParts = url.pathname.split('/')
+  const slug = pathParts[pathParts.indexOf('listing') + 2]
+  if (!pathParts.includes('listing') || !slug) return null
 
-  // Extract potential title from URL path
-  let title = null
-  if (pathname.includes('/listing/')) {
-    // Etsy-style URLs
-    const pathParts = pathname.split('/')
-    const listingIndex = pathParts.findIndex(part => part === 'listing')
-    if (listingIndex !== -1 && pathParts[listingIndex + 2]) {
-      title = pathParts[listingIndex + 2]
-        .replace(/-/g, ' ')
-        .replace(/\b\w/g, l => l.toUpperCase())
-    }
-  } else if (pathname.includes('/dp/') || pathname.includes('/product/')) {
-    // Amazon-style URLs
-    title = 'Product from ' + hostname.replace('www.', '')
+  const siteName = url.hostname.replace('www.', '')
+  return {
+    title: slug.replace(/-/g, ' ').replace(/\b\w/g, l => l.toUpperCase()).substring(0, 100),
+    description: `Product from ${siteName}`,
+    image: null,
+    siteName,
+    type: 'product',
+    url: url.toString(),
+    price: null,
   }
-
-  if (title) {
-    return {
-      title: title.substring(0, 100), // Limit length
-      description: `Product from ${hostname.replace('www.', '')}`,
-      image: null,
-      siteName: hostname.replace('www.', ''),
-      type: 'product',
-      url: url.toString(),
-      price: null,
-    }
-  }
-
-  return null
 }
 
 export async function POST(request: NextRequest) {
@@ -92,7 +74,7 @@ export async function POST(request: NextRequest) {
           })
         }
       } catch (error) {
-        console.log('Amazon API failed, falling back to URL parsing:', error)
+        console.warn('Amazon API failed, falling back to the page itself:', error)
         // Fall through to try scraping or URL parsing
       }
     }
@@ -107,10 +89,6 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ ogData: basicData })
       }
     }
-
-    // Fetch the webpage with timeout using AbortController
-    const controller = new AbortController()
-    const timeoutId = setTimeout(() => controller.abort(), 15000) // 15 second timeout
 
     // Try different approaches based on the domain
     let headers: Record<string, string> = {
@@ -141,10 +119,8 @@ export async function POST(request: NextRequest) {
 
     const response = await fetch(validUrl.toString(), {
       headers,
-      signal: controller.signal,
+      signal: AbortSignal.timeout(15000),
     })
-
-    clearTimeout(timeoutId)
 
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`)
@@ -191,17 +167,11 @@ export async function POST(request: NextRequest) {
       ogData.description = ogData.description.trim().substring(0, 500) // Limit description length
     }
     if (ogData.image) {
-      if (!ogData.image.startsWith('http')) {
-        // Convert relative URLs to absolute
-        try {
-          ogData.image = new URL(ogData.image, validUrl.origin).toString()
-        } catch {
-          ogData.image = null
-        }
-      }
-      // Ensure HTTPS for security (convert HTTP to HTTPS)
-      if (ogData.image && ogData.image.startsWith('http://')) {
-        ogData.image = ogData.image.replace('http://', 'https://')
+      // Relative or absolute, always https
+      try {
+        ogData.image = new URL(ogData.image, validUrl).toString().replace(/^http:\/\//, 'https://')
+      } catch {
+        ogData.image = null
       }
     }
 
@@ -211,7 +181,7 @@ export async function POST(request: NextRequest) {
 
     // Provide more detailed error information
     if (error instanceof Error) {
-      if (error.name === 'AbortError') {
+      if (error.name === 'TimeoutError') {
         return NextResponse.json(
           { error: 'Request timeout - website took too long to respond' },
           { status: 408 }

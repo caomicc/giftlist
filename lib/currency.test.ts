@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { formatCurrency, formatPrice, isCurrency, parsePrice } from './currency.ts'
+import { formatCurrency, formatPrice, isCurrency, parsePrice, previewPrice } from './currency.ts'
 
 // Intl separates amount and symbol with non-breaking spaces
 const n = (s: string) => s.replace(/\s/g, ' ')
@@ -43,4 +43,16 @@ test('a currency the price text names wins over the stored default', () => {
   assert.equal(formatPrice('$34.99 CAD', 'USD', 'en-US'), 'CA$34.99')
   assert.equal(formatPrice('$65', 'EUR', 'en-US'), '€65.00') // a bare $ is ambiguous: keep the item's currency
   assert.deepEqual(parsePrice('$34.99 CAD'), { amount: '34.99', currency: 'CAD' })
+})
+
+test('a link preview’s price: its currency field beats the text', () => {
+  assert.deepEqual(previewPrice({ price: '£12.50', currency: 'EUR' }), { amount: '12.50', currency: 'EUR' })
+  assert.deepEqual(previewPrice({ price: '29.99 GBP' }), { amount: '29.99', currency: 'GBP' })
+  assert.deepEqual(previewPrice({ price: '19.99', currency: 'usd' }), { amount: '19.99', currency: 'USD' }) // meta tags aren't always upper case
+  assert.deepEqual(previewPrice(null), { amount: null, currency: null })
+})
+
+test('a preview price in a currency we can’t store is dropped, not saved as dollars', () => {
+  assert.deepEqual(previewPrice({ price: '10', currency: 'JPY' }), { amount: null, currency: null })
+  assert.deepEqual(previewPrice({ price: '1500 JPY' }), { amount: null, currency: null })
 })

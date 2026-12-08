@@ -6,27 +6,12 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { Gift, Archive, Eye, EyeOff, Pencil, ChevronDown } from 'lucide-react'
 import { Button } from "@/components/ui/button"
 import GiftItem from "./gift-item"
-import type { GiftItem as GiftItemData } from "@/lib/neon"
+import type { GiftItem as GiftItemData, Member, UserList } from "@/lib/neon"
 import { useState } from "react"
 import { useTranslation, formatMessage } from "./i18n-provider"
 
-interface User {
-  id: string
-  name: string
-  email: string
-}
-
-interface UserList {
-  id: string
-  name: string
-  description?: string | null
-  is_public: boolean
-  created_at: string
-  item_count?: number
-}
-
 interface MyGiftsListProps {
-  currentUser: User
+  currentUser: Member
   userLists: UserList[]
   /** Lists haven't loaded yet: show placeholders rather than gifts under an "Unknown List" */
   listsLoading?: boolean

@@ -4,21 +4,16 @@ import { useState, useEffect } from 'react'
 import { UserMenu } from '@/components/user-menu'
 import { usePathname } from 'next/navigation'
 
-interface User {
-  id: string
-  email: string
-  name?: string
-  created_at: Date
-}
+type Profile = React.ComponentProps<typeof UserMenu>['user']
 
 export function UserMenuWrapper() {
-  const [user, setUser] = useState<User | null>(null)
+  const [user, setUser] = useState<Profile | null>(null)
   const pathname = usePathname()
 
   // Check if we're on an auth page where we shouldn't show the user menu.
   // Paths carry a locale prefix (/en/auth/signin), so strip it before matching.
   const pathWithoutLocale = pathname.replace(/^\/[a-z]{2}(?=\/|$)/, '') || '/'
-  const isAuthPage = pathWithoutLocale.startsWith('/auth') || pathWithoutLocale.startsWith('/login')
+  const isAuthPage = pathWithoutLocale.startsWith('/auth')
 
   useEffect(() => {
     if (isAuthPage) return

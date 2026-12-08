@@ -6,14 +6,8 @@ import { Avatar, AvatarFallback } from "./ui/avatar"
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
 import { Gift, Lightbulb, Eye, EyeOff } from 'lucide-react'
 import GiftItem from "./gift-item"
-import type { GiftItem as GiftItemData } from "@/lib/neon"
+import type { GiftItem as GiftItemData, Member } from "@/lib/neon"
 import { useTranslation, formatMessage } from "./i18n-provider"
-
-interface User {
-  id: string
-  name: string
-  email: string
-}
 
 /** Claimed, or a gift card that reached its target: nothing left for anyone to do. */
 const isTaken = (item: GiftItemData) => {
@@ -25,8 +19,8 @@ const isTaken = (item: GiftItemData) => {
 type ListGroup = { name: string; isPublic?: boolean; items: GiftItemData[] }
 
 interface FamilyGiftsListProps {
-  currentUser: User
-  users: User[]
+  currentUser: Member
+  users: Member[]
   giftItems: GiftItemData[]
   onTogglePurchase: (itemId: string, currentPurchasedBy: string | null) => Promise<void>
   onGiftCardPurchase: (itemId: string, amount: number) => Promise<void>

@@ -58,27 +58,44 @@ test('a list is deleted from its own edit dialog', async ({ page }) => {
   await expect(page.getByRole('button', { name: `Edit ${name}` })).toHaveCount(0)
 })
 
-test('if a new list’s privacy and its cleanup both fail, the user is told it’s visible', async ({ page }) => {
+test('a new list is created with its privacy in one request', async ({ page }) => {
   await signInAs(page, SEED.alex.email)
-  const name = `E2E rollback ${Date.now()}`
-  await page.route('**/api/lists/*/permissions', route =>
-    route.request().method() === 'PUT' ? route.fulfill({ status: 500, json: {} }) : route.fallback())
-  await page.route('**/api/lists/*', route =>
-    route.request().method() === 'DELETE' ? route.fulfill({ status: 500, json: {} }) : route.fallback())
+  const name = `E2E private ${Date.now()}`
   try {
     await page.getByRole('button', { name: 'New list' }).click()
     const dialog = page.getByRole('dialog', { name: 'Create New List' })
     await dialog.getByLabel('List name').fill(name)
     await dialog.getByLabel('Hidden from specific members').check()
     await dialog.getByLabel(SEED.sam.name).check()
+    const created = page.waitForResponse(res => res.url().endsWith('/api/lists') && res.request().method() === 'POST')
     await dialog.getByRole('button', { name: 'Create List' }).click()
-    await expect(page.getByText('List created, but its privacy didn’t save: everyone can see it. Edit it to try again.')).toBeVisible()
-    await expect(dialog).toBeHidden() // no retry that would make a duplicate
-    await expect(page.getByRole('button', { name: `Edit ${name}` })).toBeVisible()
+    expect((await created).request().postDataJSON().permissions).toEqual([{ user_id: SEED.sam.id, can_view: false }])
+    await expect(page.getByText('List created')).toBeVisible()
+    await expect(dialog).toBeHidden()
   } finally {
-    await page.unrouteAll()
     const lists: { id: string; name: string }[] = await (await page.request.get('/api/lists')).json()
     for (const l of lists.filter(l => l.name === name)) await page.request.delete(`/api/lists/${l.id}`)
+  }
+})
+
+// Grants and denials together: canView lets in only the people granted, so the dialog must say that
+test('a list with mixed rules opens as visible only to the people granted', async ({ page }) => {
+  await signInAs(page, SEED.alex.email)
+  const name = `E2E mixed ${Date.now()}`
+  const res = await page.request.post('/api/lists', {
+    data: { name, permissions: [{ user_id: SEED.sam.id, can_view: false }, { user_id: SEED.jordan.id, can_view: true }] },
+  })
+  expect(res.status()).toBe(201)
+  const { id } = await res.json()
+  try {
+    await page.reload()
+    await page.getByRole('button', { name: `Edit ${name}` }).click()
+    const dialog = page.getByRole('dialog', { name: 'Edit List' })
+    await expect(dialog.getByLabel('Visible only to specific members')).toBeChecked()
+    await expect(dialog.getByLabel(SEED.jordan.name)).toBeChecked()
+    await expect(dialog.getByLabel(SEED.sam.name)).not.toBeChecked()
+  } finally {
+    await page.request.delete(`/api/lists/${id}`)
   }
 })
 

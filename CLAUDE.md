@@ -123,9 +123,8 @@ lib/
 - MCP tools call the existing route handlers in-process, so permission checks and the surprise-list scrub apply unchanged.
 
 ## Database Migration
-- Use `migrate.js` for schema setup
-- Later migrations are SQL files in `scripts/neon/` (run with `psql -f`)
-- `cleanup-seed-data.sql` for development data cleanup
+- `db/schema.sql` is the full schema (snapshot of production; see Local database for refreshing it)
+- New migrations are SQL files in `scripts/neon/` (run with `psql -f`), numbered after the last one
 
 ## UI Framework
 - **Styling**: Tailwind CSS with custom color scheme (red-to-violet gradient backgrounds)

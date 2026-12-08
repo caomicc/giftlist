@@ -1,6 +1,6 @@
 "use client"
 
-import type { GiftItem, Priority } from "@/lib/neon"
+import type { GiftItem, Priority, UserList } from "@/lib/neon"
 import type { GiftItemUpdate, OGData } from "@/hooks/useGiftData"
 import { useState } from "react"
 import CurrencySelect from "./currency-select"
@@ -14,15 +14,6 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Edit, Loader2, CreditCard, Users, Gift } from 'lucide-react'
 import { useTranslation, formatMessage } from "./i18n-provider"
 import { GiftTagFields } from "./gift-tags"
-
-interface UserList {
-  id: string
-  name: string
-  description?: string | null
-  is_public: boolean
-  created_at: string
-  item_count?: number
-}
 
 interface EditGiftDialogProps {
   editingItem: GiftItem | null

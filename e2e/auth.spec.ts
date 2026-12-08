@@ -1,4 +1,6 @@
-import { test, expect, signInAs, SEED } from './fixtures'
+import { randomUUID } from 'crypto'
+import { test, expect, signInAs, fakeSignIn, SEED, type Page } from './fixtures'
+import { sql, sessionFor, throwawayUser } from './db'
 
 test('signed-out visitors are sent to sign in', async ({ page }) => {
   await page.goto('/en/profile')
@@ -108,4 +110,72 @@ test('the daily email starts unticked at signup and is sent when ticked', async 
   await page.getByRole('button', { name: 'Create Account' }).click()
   await expect(page.getByText('stop here')).toBeVisible()
   expect(body?.digestOptIn).toBe(true)
+})
+
+test('a magic link signs you in once, creating the account on first use', async ({ request }) => {
+  const existing = await throwawayUser()
+  const newEmail = `e2e-${randomUUID()}@example.com`
+  try {
+    for (const email of [newEmail, existing.email]) {
+      const token = randomUUID()
+      await sql`INSERT INTO verification_tokens (identifier, token, expires) VALUES (${email}, ${token}, NOW() + INTERVAL '1 hour')`
+      const link = `/api/auth/verify?token=${token}&email=${encodeURIComponent(email)}`
+
+      const res = await request.get(link, { maxRedirects: 0 })
+      expect(res.status(), email).toBe(307)
+      expect(new URL(res.headers().location).pathname).toBe('/')
+      expect((await (await request.get('/api/user/profile')).json()).email).toBe(email)
+
+      const reused = await request.get(link, { maxRedirects: 0 })
+      expect(reused.headers().location).toContain('error=expired-link')
+    }
+    expect(await sql`SELECT id FROM users WHERE email = ${existing.email}`).toEqual([{ id: existing.id }])
+  } finally {
+    await sql`DELETE FROM users WHERE email = ${newEmail}`
+    await existing.remove()
+  }
+})
+
+test('a magic-link user sets a first password once', async ({ page }) => {
+  const user = await throwawayUser()
+  try {
+    await page.context().addCookies([{ name: 'session-token', value: await sessionFor(user.id), url: 'http://localhost:3100' }])
+    const setPassword = async (password: string) => {
+      await page.goto('/en/auth/set-password')
+      await page.getByLabel('Password', { exact: true }).fill(password)
+      await page.getByLabel('Confirm Password').fill(password)
+      await page.getByRole('button', { name: 'Set Password' }).click()
+    }
+    await setPassword('first-pass1')
+    await expect(page).toHaveURL(/\/en$/)
+    const signIn = await page.request.post('/api/auth/signin-password', { data: { email: user.email, password: 'first-pass1' } })
+    expect(signIn.status()).toBe(200)
+
+    await setPassword('second-pass1')
+    await expect(page.getByText(/already have a password/)).toBeVisible()
+  } finally {
+    await user.remove()
+  }
+})
+
+test('the user menu offers to set a password only to people without one', async ({ page }) => {
+  const openMenu = async (p: Page) => {
+    await p.goto('/en/profile')
+    await p.getByRole('button', { name: 'My Profile' }).click()
+    await expect(p.getByRole('menuitem', { name: 'Profile Settings' })).toBeVisible()
+  }
+  await fakeSignIn(page, { id: 'e2e-user', email: 'e2e@example.com', name: 'Test User', hasPassword: false })
+  await openMenu(page)
+  await expect(page.getByRole('menuitem', { name: 'Set Password' })).toBeVisible()
+
+  await page.unrouteAll()
+  await fakeSignIn(page, { id: 'e2e-user', email: 'e2e@example.com', name: 'Test User', hasPassword: true })
+  await openMenu(page)
+  await expect(page.getByRole('menuitem', { name: 'Set Password' })).toHaveCount(0)
+})
+
+test('a path that isn’t a locale is a 404, not a server error', async ({ request }) => {
+  for (const path of ['/robots.txt', '/wp-login.php']) {
+    expect((await request.get(path, { maxRedirects: 0 })).status(), path).toBe(404)
+  }
 })

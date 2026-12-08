@@ -3,14 +3,9 @@ import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Users, UserPlus, UserMinus } from 'lucide-react';
 import { useTranslation, formatMessage } from './i18n-provider';
+import type { GiftInterest as GiftInterestRow } from '@/lib/neon';
 
-interface GiftInterest {
-  id: string;
-  user_id: string;
-  user_name: string;
-  user_email: string;
-  created_at: string;
-}
+type GiftInterest = GiftInterestRow & { user_name: string };
 
 interface GroupGiftInterestProps {
   giftItemId: string;
@@ -51,10 +46,7 @@ const GroupGiftInterest: React.FC<GroupGiftInterestProps> = ({
     try {
       if (isUserInterested) {
         // Remove interest
-        const response = await fetch(
-          `/api/gift-interest?gift_item_id=${giftItemId}&user_id=${currentUserId}`,
-          { method: 'DELETE' }
-        );
+        const response = await fetch(`/api/gift-interest?gift_item_id=${giftItemId}`, { method: 'DELETE' });
         if (response.ok) {
           setInterests(prev => prev.filter(interest => interest.user_id !== currentUserId));
           onInterestChange?.();
@@ -64,7 +56,7 @@ const GroupGiftInterest: React.FC<GroupGiftInterestProps> = ({
         const response = await fetch('/api/gift-interest', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ gift_item_id: giftItemId, user_id: currentUserId })
+          body: JSON.stringify({ gift_item_id: giftItemId })
         });
         if (response.ok) {
           const data = await response.json();

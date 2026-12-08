@@ -39,17 +39,7 @@ export function useTranslation(namespace: string) {
   return { t: translations[namespace] || {}, locale };
 }
 
-/**
- * Helper to format translation strings with placeholders
- * Example: formatMessage("Hello {{name}}", { name: "John" }) => "Hello John"
- */
-export function formatMessage(
-  message: string,
-  values?: Record<string, string | number>
-): string {
-  if (!values) return message;
-  
-  return Object.entries(values).reduce((str, [key, value]) => {
-    return str.replace(new RegExp(`{{\\s*${key}\\s*}}`, "g"), String(value));
-  }, message);
+/** Fills {{placeholders}}: formatMessage("Hello {{name}}", { name: "John" }) => "Hello John" */
+export function formatMessage(message: string, values: Record<string, string | number> = {}): string {
+  return message.replace(/{{\s*(\w+)\s*}}/g, (match, key) => (key in values ? String(values[key]) : match));
 }

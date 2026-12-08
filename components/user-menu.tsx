@@ -16,21 +16,18 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Lock, LogOut, Settings, ChevronDownIcon, Palette } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { useRouter } from 'next/navigation'
-import React, { useState, useEffect } from 'react'
+import React from 'react'
 import { useI18n } from './i18n-provider'
 
 interface UserMenuProps {
-  user: {
-    email: string
-    name?: string
-  }
+  /** From /api/user/profile */
+  user: { email: string; name: string | null; hasPassword: boolean }
 }
 
 export function UserMenu({ user }: UserMenuProps) {
   const router = useRouter()
   const { locale, translations } = useI18n()
   const t = translations.common || {}
-  const [hasPassword, setHasPassword] = useState<boolean | null>(null)
   const { theme, setTheme } = useTheme()
   const themes = [
     ['system', t.theme?.system || 'Match my device'],
@@ -39,14 +36,6 @@ export function UserMenu({ user }: UserMenuProps) {
     ['seasonal-light', t.theme?.seasonalLight || 'Seasonal light'],
     ['seasonal-dark', t.theme?.seasonalDark || 'Seasonal dark'],
   ]
-
-  useEffect(() => {
-    // Check if user has a password
-    fetch('/api/auth/check-password')
-      .then(res => res.json())
-      .then(data => setHasPassword(data.hasPassword))
-      .catch(() => setHasPassword(null))
-  }, [])
 
   const handleSignOut = async () => {
     try {
@@ -109,7 +98,7 @@ export function UserMenu({ user }: UserMenuProps) {
             </DropdownMenuRadioGroup>
           </DropdownMenuSubContent>
         </DropdownMenuSub>
-        {hasPassword === false && (
+        {!user.hasPassword && (
           <DropdownMenuItem onClick={handleSetPassword}>
             <Lock className="size-4" />
             <span>{t.userMenu?.setPassword || 'Set Password'}</span>

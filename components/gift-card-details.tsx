@@ -4,14 +4,10 @@ import { Button } from './ui/button';
 import { Eye, EyeOff, Gift, Users } from 'lucide-react';
 import { formatCurrency, getUserLocale } from '@/lib/currency';
 import { useTranslation } from './i18n-provider';
+import type { GiftCardPurchase as GiftCardPurchaseRow } from '@/lib/neon';
 
-interface GiftCardPurchase {
-  id: string;
-  purchaser_id: string;
-  purchaser_name: string;
-  amount: string;
-  created_at: string;
-}
+// amount arrives as a numeric string from Postgres
+type GiftCardPurchase = Omit<GiftCardPurchaseRow, 'amount'> & { amount: string; purchaser_name: string };
 
 interface GiftCardDetailsProps {
   giftItemId: string;

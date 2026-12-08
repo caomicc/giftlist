@@ -1,48 +1,20 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
-import { match as matchLocale } from '@formatjs/intl-localematcher'
-import Negotiator from 'negotiator'
-import { locales, defaultLocale, type Locale } from '@/lib/i18n-config'
+import { locales, isValidLocale, matchLocale } from '@/lib/i18n-config'
 
 const RETURN_TO_COOKIE = 'meep_return_to'
 
+/** The NEXT_LOCALE cookie, else the browser's preferred supported language. */
 function getLocale(request: NextRequest): string {
-  // Check if locale is stored in cookie
   const cookieLocale = request.cookies.get('NEXT_LOCALE')?.value
-  if (cookieLocale && locales.includes(cookieLocale as Locale)) {
-    return cookieLocale
-  }
-
-  // Use Accept-Language header to determine locale
-  const negotiatorHeaders: Record<string, string> = {}
-  request.headers.forEach((value, key) => (negotiatorHeaders[key] = value))
-
-  // Requests with no Accept-Language (curl, bots) yield ["*"], which matchLocale rejects
-  const languages = new Negotiator({ headers: negotiatorHeaders })
-    .languages()
-    .filter((lang) => lang !== '*')
-
-  try {
-    return matchLocale(languages, locales as unknown as string[], defaultLocale)
-  } catch {
-    return defaultLocale
-  }
+  return isValidLocale(cookieLocale) ? cookieLocale : matchLocale(request.headers.get('accept-language'))
 }
 
 export default function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
 
-  // Skip for favicon and common static files
-  // Metadata routes have no locale (apple-icon has no extension, so the matcher doesn't skip it)
-  if (pathname === '/favicon.ico' || pathname === '/robots.txt' || pathname === '/sitemap.xml' || pathname === '/apple-icon') {
-    return NextResponse.next()
-  }
-
-  // Skip for static files with common extensions
-  const staticExtensions = ['.ico', '.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.woff', '.woff2', '.ttf', '.eot', '.otf', '.css', '.js', '.map', '.json', '.xml', '.txt']
-  if (staticExtensions.some(ext => pathname.endsWith(ext))) {
-    return NextResponse.next()
-  }
+  // apple-icon is a metadata route without a file extension, so the matcher doesn't skip it
+  if (pathname === '/apple-icon') return NextResponse.next()
 
   // Check if pathname already has a locale
   const pathnameHasLocale = locales.some(
@@ -71,7 +43,7 @@ export default function proxy(request: NextRequest) {
   const sessionToken = request.cookies.get('session-token')
 
   // Public routes that don't require authentication (without locale prefix)
-  const publicRoutes = ['/auth/signin', '/auth/register', '/auth/verify-request', '/auth/verify', '/public', '/baby.webp']
+  const publicRoutes = ['/auth/signin', '/auth/register', '/auth/verify-request']
   const isPublicRoute = publicRoutes.some(route => pathWithoutLocale.startsWith(route))
 
   // If user is not authenticated and trying to access protected route

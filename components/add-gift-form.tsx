@@ -11,27 +11,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Plus, Loader2, CreditCard, Users, Gift, ChevronDown } from 'lucide-react'
 import { useTranslation, formatMessage } from "./i18n-provider"
 import { GiftTagFields } from "./gift-tags"
-import type { Priority } from "@/lib/neon"
+import type { Member, Priority, UserList } from "@/lib/neon"
 import CurrencySelect from "./currency-select"
-import { isCurrency, parsePrice } from "@/lib/currency"
-
-interface User {
-  id: string
-  name: string
-  email: string
-}
-
-interface UserList {
-  id: string
-  name: string
-  description?: string | null
-  is_public: boolean
-  created_at: string
-  item_count?: number
-}
+import { isCurrency, previewPrice } from "@/lib/currency"
 
 interface AddGiftFormProps {
-  currentUser: User
+  currentUser: Member
   userLists: UserList[]
   onAddGiftItem: (itemData: NewGiftItem) => Promise<void>
   fetchOGData: (url: string) => Promise<OGData | null>
@@ -143,13 +128,12 @@ export default function AddGiftForm({
     if (latestLink.current !== link) return
     setOgData(data)
     setOgLoading(false)
-    const previewPrice = data?.price ? parsePrice(data.price) : null
-    const previewCurrency = data?.currency ?? previewPrice?.currency
+    const preview = previewPrice(data)
     setItem((prev) => ({
       ...prev,
       name: prev.name || data?.title || fallbackName || "",
-      price: prev.price || previewPrice?.amount || "",
-      currency: prev.currency || (isCurrency(previewCurrency) ? previewCurrency : ""),
+      price: prev.price || preview.amount || "",
+      currency: prev.currency || preview.currency || "",
       imageUrl: prev.imageUrl || data?.image || "",
     }))
   }
