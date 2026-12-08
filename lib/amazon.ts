@@ -32,9 +32,6 @@ export async function fetchAmazonProduct(url: string) {
   const data = await res.json();
   if (!data || data.error) throw new Error("Product not found");
 
-  // Debug: Log the response to see what fields we're getting
-  console.log('Amazon API Response:', JSON.stringify(data, null, 2));
-
   // Map the API response to our schema
   const newProduct = {
     asin,

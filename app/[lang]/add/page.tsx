@@ -1,6 +1,6 @@
 import { requireAuth } from '@/lib/auth'
 import QuickAdd from '@/components/quick-add'
-import { type Locale } from '@/lib/i18n'
+import { type Locale } from '@/lib/i18n-config'
 
 /**
  * /add?url=…&title=… : save the page you're looking at.

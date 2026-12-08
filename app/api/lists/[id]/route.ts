@@ -1,63 +1,35 @@
 import { NextResponse } from 'next/server'
-import { requireAuth } from '@/lib/auth'
+import { getApiUser } from '@/lib/auth'
 import { sql } from '@/lib/neon'
+import { unauthorized, isDuplicateListName } from '@/lib/gift-privacy'
 
-export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  try {
-    const user = await requireAuth()
-    const { id } = await params
+type Params = { params: Promise<{ id: string }> }
 
-    // Get the specific list
-    const [list] = await sql`
-      SELECT * FROM lists
-      WHERE id = ${id} AND owner_id = ${user.id}
-    `
+const listNotFound = () => NextResponse.json({ error: 'List not found' }, { status: 404 })
 
-    if (!list) {
-      return NextResponse.json({ error: 'List not found' }, { status: 404 })
-    }
+export async function GET(request: Request, { params }: Params) {
+  const user = await getApiUser()
+  if (!user) return unauthorized()
+  const { id } = await params
 
-    return NextResponse.json(list)
-  } catch (error) {
-    console.error('Error fetching list:', error)
-    return NextResponse.json({ error: 'Failed to fetch list' }, { status: 500 })
-  }
+  const [list] = await sql`SELECT * FROM lists WHERE id = ${id} AND owner_id = ${user.id}`
+  return list ? NextResponse.json(list) : listNotFound()
 }
 
-export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function PUT(request: Request, { params }: Params) {
+  const user = await getApiUser()
+  if (!user) return unauthorized()
+  const { id } = await params
+  const { name, description, is_public } = await request.json()
+
+  if (!name?.trim()) {
+    return NextResponse.json({ error: 'List name is required' }, { status: 400 })
+  }
+
   try {
-    const user = await requireAuth()
-    const { id } = await params
-    const { name, description, is_public } = await request.json()
-
-    if (!name?.trim()) {
-      return NextResponse.json({ error: 'List name is required' }, { status: 400 })
-    }
-
-    // Check if user owns this list
-    const [existingList] = await sql`
-      SELECT id FROM lists
-      WHERE id = ${id} AND owner_id = ${user.id}
-    `
-
-    if (!existingList) {
-      return NextResponse.json({ error: 'List not found' }, { status: 404 })
-    }
-
-    // Check if another list with this name already exists (excluding current list)
-    const [nameConflict] = await sql`
-      SELECT id FROM lists
-      WHERE owner_id = ${user.id} AND name = ${name.trim()} AND id != ${id}
-    `
-
-    if (nameConflict) {
-      return NextResponse.json({ error: 'A list with this name already exists' }, { status: 400 })
-    }
-
-    // Update list
     const [updatedList] = await sql`
       UPDATE lists
-      SET 
+      SET
         name = ${name.trim()},
         description = ${description || null},
         is_public = ${is_public !== false},
@@ -65,49 +37,36 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       WHERE id = ${id} AND owner_id = ${user.id}
       RETURNING *
     `
-
-    return NextResponse.json(updatedList)
+    return updatedList ? NextResponse.json(updatedList) : listNotFound()
   } catch (error) {
-    console.error('Error updating list:', error)
-    return NextResponse.json({ error: 'Failed to update list' }, { status: 500 })
+    if (isDuplicateListName(error)) {
+      return NextResponse.json({ error: 'A list with this name already exists' }, { status: 400 })
+    }
+    throw error
   }
 }
 
-export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  try {
-    const user = await requireAuth()
-    const { id } = await params
+export async function DELETE(request: Request, { params }: Params) {
+  const user = await getApiUser()
+  if (!user) return unauthorized()
+  const { id } = await params
 
-    // Check if user owns this list and if it has any items
-    const [listInfo] = await sql`
-      SELECT 
-        l.id,
-        COUNT(gi.id) as item_count
-      FROM lists l
-      LEFT JOIN gift_items gi ON l.id = gi.list_id
-      WHERE l.id = ${id} AND l.owner_id = ${user.id}
-      GROUP BY l.id
-    `
+  // Deleting a list deletes its gifts (ON DELETE CASCADE), so only empty lists may go
+  const [listInfo] = await sql`
+    SELECT l.id, COUNT(gi.id) as item_count
+    FROM lists l
+    LEFT JOIN gift_items gi ON l.id = gi.list_id
+    WHERE l.id = ${id} AND l.owner_id = ${user.id}
+    GROUP BY l.id
+  `
+  if (!listInfo) return listNotFound()
 
-    if (!listInfo) {
-      return NextResponse.json({ error: 'List not found' }, { status: 404 })
-    }
-
-    if (listInfo.item_count > 0) {
-      return NextResponse.json({
-        error: 'Cannot delete list with items. Please move or delete all items first.'
-      }, { status: 400 })
-    }
-
-    // Delete the list (permissions will be deleted automatically due to CASCADE)
-    await sql`
-      DELETE FROM lists
-      WHERE id = ${id} AND owner_id = ${user.id}
-    `
-
-    return NextResponse.json({ success: true })
-  } catch (error) {
-    console.error('Error deleting list:', error)
-    return NextResponse.json({ error: 'Failed to delete list' }, { status: 500 })
+  if (Number(listInfo.item_count) > 0) {
+    return NextResponse.json({
+      error: 'Cannot delete list with items. Please move or delete all items first.'
+    }, { status: 400 })
   }
+
+  await sql`DELETE FROM lists WHERE id = ${id} AND owner_id = ${user.id}`
+  return NextResponse.json({ success: true })
 }

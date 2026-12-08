@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { type Locale, getAllDictionaries } from "@/lib/i18n";
-import { locales } from "@/lib/i18n-config";
+import { getAllDictionaries } from "@/lib/i18n";
+import { locales, type Locale } from "@/lib/i18n-config";
 import { UserMenuWrapper } from "@/components/user-menu-wrapper";
 import { I18nProvider } from "@/components/i18n-provider";
 import { LocaleSwitcher } from "@/components/locale-switcher";
@@ -8,7 +8,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { ConfirmProvider } from "@/components/confirm-dialog";
 import { GeistSans } from 'geist/font/sans'
 import { GeistMono } from 'geist/font/mono'
-import { ThemeProvider } from "@/components/theme-provider";
+import { ThemeProvider } from "next-themes";
 import { seasonScript } from "@/lib/seasons";
 
 export const metadata: Metadata = {

@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer'
-import { getDictionary, type Locale } from './i18n'
+import { getDictionary } from './i18n'
+import type { Locale } from './i18n-config'
 import { formatCurrency } from './currency'
 
 // SMTP. Resend: EMAIL_SERVER_HOST=smtp.resend.com, EMAIL_SERVER_USER=resend,
@@ -17,29 +18,31 @@ function createTransporter() {
   })
 }
 
-// Helper to check if email is configured
+// Development without SMTP settings logs emails instead of sending them
 function isEmailConfigured() {
   return process.env.NODE_ENV !== 'development' ||
     (process.env.EMAIL_SERVER_USER && process.env.EMAIL_SERVER_USER !== 'your-email@gmail.com')
 }
 
+type Mail = { to: string; subject: string; html: string; text: string }
 
+/** Sends one email, or logs it (subject, recipient, `devLog`) when email isn't configured. False if sending failed. */
+async function send(mail: Mail, devLog: string[]): Promise<boolean> {
+  if (!isEmailConfigured()) {
+    console.log([`📧 ${mail.subject} (development: not sent)`, `To: ${mail.to}`, ...devLog].join('\n'))
+    return true
+  }
+  try {
+    await createTransporter().sendMail({ from: process.env.EMAIL_FROM, ...mail })
+    return true
+  } catch (error) {
+    console.error(`Failed to send "${mail.subject}" to ${mail.to}:`, error)
+    return false
+  }
+}
 
 export async function sendMagicLink(email: string, magicLink: string) {
-  // Development mode - just log the magic link
-  if (process.env.NODE_ENV === 'development' &&
-    (!process.env.EMAIL_SERVER_USER || process.env.EMAIL_SERVER_USER === 'your-email@gmail.com')) {
-    console.log('🪄 MAGIC LINK (Development Mode)')
-    console.log('📧 To:', email)
-    console.log('🔗 Link:', magicLink)
-    console.log('👆 Click this link to sign in!')
-    return
-  }
-
-  const transporter = createTransporter()
-
-  const mailOptions = {
-    from: process.env.EMAIL_FROM,
+  const sent = await send({
     to: email,
     subject: 'Sign in to Gift List',
     html: `
@@ -69,27 +72,18 @@ export async function sendMagicLink(email: string, magicLink: string) {
 
       This link will expire in 24 hours.
     `
-  }
+  }, [`🔗 ${magicLink}`])
 
-  try {
-    await transporter.sendMail(mailOptions)
-    console.log('Magic link sent to:', email)
-  } catch (error) {
-    console.error('Failed to send magic link:', error)
-
-    // Fallback: Log the magic link for debugging in production
-    console.log('🚨 EMAIL FAILED - FALLBACK MAGIC LINK:')
-    console.log('📧 To:', email)
-    console.log('🔗 Link:', magicLink)
-    console.log('👆 Use this link to sign in manually')
-
-    // Still throw error so the user knows email failed
+  if (!sent) {
+    // Fallback so a failed email can still be completed by hand from the logs
+    console.log(`🚨 EMAIL FAILED - FALLBACK MAGIC LINK for ${email}: ${magicLink}`)
+    // Still throw so the user knows email failed
     throw new Error('Failed to send magic link')
   }
 }
 
 /**
- * Send notification when someone suggests a gift
+ * Send notification when someone suggests a gift. Never throws: a failed email is only logged.
  */
 export async function sendSuggestionNotification(
   toEmail: string,
@@ -98,19 +92,8 @@ export async function sendSuggestionNotification(
   itemName: string,
   appUrl: string
 ) {
-  if (!isEmailConfigured()) {
-    console.log('💡 NEW SUGGESTION NOTIFICATION (Development Mode)')
-    console.log('📧 To:', toEmail)
-    console.log('👤 From:', suggesterName || 'Anonymous')
-    console.log('🎁 Item:', itemName)
-    return
-  }
-
-  const transporter = createTransporter()
   const fromDisplay = suggesterName || 'Someone'
-
-  const mailOptions = {
-    from: process.env.EMAIL_FROM,
+  await send({
     to: toEmail,
     subject: `${fromDisplay} suggested a gift idea for you!`,
     html: `
@@ -143,19 +126,11 @@ export async function sendSuggestionNotification(
 
       Log in to view the suggestion: ${appUrl}
     `
-  }
-
-  try {
-    await transporter.sendMail(mailOptions)
-    console.log('Suggestion notification sent to:', toEmail)
-  } catch (error) {
-    console.error('Failed to send suggestion notification:', error)
-    // Don't throw - notification emails are not critical
-  }
+  }, [`🎁 ${itemName}`])
 }
 
 /**
- * Send notification when a suggestion is declined (with optional reason)
+ * Send notification when a suggestion is declined (with optional reason). Never throws.
  */
 export async function sendSuggestionDeclinedNotification(
   toEmail: string,
@@ -164,19 +139,7 @@ export async function sendSuggestionDeclinedNotification(
   itemName: string,
   reason?: string
 ) {
-  if (!isEmailConfigured()) {
-    console.log('❌ SUGGESTION DECLINED NOTIFICATION (Development Mode)')
-    console.log('📧 To:', toEmail)
-    console.log('👤 Declined by:', recipientName)
-    console.log('🎁 Item:', itemName)
-    if (reason) console.log('📝 Reason:', reason)
-    return
-  }
-
-  const transporter = createTransporter()
-
-  const mailOptions = {
-    from: process.env.EMAIL_FROM,
+  await send({
     to: toEmail,
     subject: `Update on your gift suggestion for ${recipientName}`,
     html: `
@@ -207,15 +170,7 @@ export async function sendSuggestionDeclinedNotification(
       Unfortunately, they've decided to pass on this one.
       ${reason ? `\nTheir note: "${reason}"` : ''}
     `
-  }
-
-  try {
-    await transporter.sendMail(mailOptions)
-    console.log('Suggestion declined notification sent to:', toEmail)
-  } catch (error) {
-    console.error('Failed to send suggestion declined notification:', error)
-    // Don't throw - notification emails are not critical
-  }
+  }, [`🎁 ${itemName}`, ...(reason ? [`📝 ${reason}`] : [])])
 }
 
 export interface DigestItem {
@@ -246,15 +201,8 @@ export async function sendNewItemsDigest(
     [i.owner_name, i.name].filter(Boolean).join(': ') +
     (i.price ? ` (${formatCurrency(i.price, i.currency || 'USD', locale)})` : '')
 
-  if (!isEmailConfigured()) {
-    console.log('🎁 NEW ITEMS DIGEST (Development Mode)')
-    console.log('📧 To:', toEmail)
-    items.forEach(i => console.log('  •', line(i)))
-    return
-  }
-
-  const mailOptions = {
-    from: process.env.EMAIL_FROM,
+  // Never throws: one failed digest shouldn't stop the rest
+  await send({
     to: toEmail,
     subject: t.subject,
     html: `
@@ -276,13 +224,5 @@ export async function sendNewItemsDigest(
       </div>
     `,
     text: [greeting, '', t.intro, ...items.map(i => `• ${line(i)}`), '', `${t.button}: ${appUrl}`, '', t.footer].join('\n'),
-  }
-
-  try {
-    await createTransporter().sendMail(mailOptions)
-    console.log('New items digest sent to:', toEmail)
-  } catch (error) {
-    console.error('Failed to send new items digest:', error)
-    // Don't throw - one failed digest shouldn't stop the rest
-  }
+  }, items.map(i => `• ${line(i)}`))
 }

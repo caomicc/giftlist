@@ -36,6 +36,16 @@ export function parsePrice(text: string): { amount: string; currency: Currency |
   return { amount, currency: code ?? symbol }
 }
 
+/**
+ * A link preview's price (from /api/og-data) as an amount and a supported currency, each null when
+ * missing. The preview's own currency field beats one written in the price text.
+ */
+export function previewPrice(og: { price?: string | null; currency?: string | null } | null | undefined) {
+  const parsed = og?.price ? parsePrice(og.price) : null
+  const currency = og?.currency ?? parsed?.currency
+  return { amount: parsed?.amount ?? null, currency: isCurrency(currency) ? currency : null }
+}
+
 export function formatCurrency(amount: number | string, currency: string = 'USD', locale: string = 'en-US'): string {
   const numericAmount = typeof amount === 'string' ? parseFloat(amount) : amount;
 

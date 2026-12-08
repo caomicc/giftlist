@@ -33,10 +33,11 @@ export default function SetPasswordPage() {
     }
 
     try {
-      const response = await fetch('/api/auth/set-password', {
+      // With no current password this sets the first one; it refuses (409) if one already exists
+      const response = await fetch('/api/user/change-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({ newPassword: password }),
       })
 
       const data = await response.json()

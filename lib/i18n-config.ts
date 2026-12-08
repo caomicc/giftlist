@@ -5,15 +5,13 @@ export type Locale = (typeof locales)[number];
 
 export const defaultLocale: Locale = "en";
 
-// Namespace types for translation files
-export type Namespace =
-  | "common"
-  | "auth"
-  | "gifts"
-  | "lists"
-  | "profile"
-  | "emails"
-  | "errors";
+export function isValidLocale(locale: unknown): locale is Locale {
+  return locales.includes(locale as Locale);
+}
+
+// Translation files: dictionaries/<locale>/<namespace>.json
+export const namespaces = ["common", "auth", "gifts", "lists", "profile", "emails", "errors"] as const;
+export type Namespace = (typeof namespaces)[number];
 
 // Translation JSON, read at arbitrary depth as t.a?.b || 'fallback'. A precise type would make every
 // lookup a string-or-object union that JSX can't render, so this stays loose on purpose.

@@ -5,9 +5,9 @@ test.describe.configure({ mode: 'serial' })
 
 const TENT = SEED_GIFTS.twoPersonTent
 const SAMS_COMMENT = 'I can chip in $80.'
-// ?user_id= is the owner's own query, which includes archived items
+// Your own gifts come back archived too
 const tentCount = async (page: Page) =>
-  (await (await page.request.get(`/api/gift-items?user_id=${SEED.alex.id}`)).json()).giftItems
+  (await (await page.request.get('/api/gift-items')).json()).giftItems
     .find((g: { id: string }) => g.id === TENT.id)?.comment_count
 
 test('the owner reads family comments only once the gift is archived', async ({ page }) => {

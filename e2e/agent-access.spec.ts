@@ -53,7 +53,6 @@ test('an agent token works on the API but can’t change passwords or make more 
   try {
     expect((await request.get('/api/gift-items', { headers: bearer(token) })).status()).toBe(200)
     expect((await request.post('/api/user/tokens', { headers: bearer(token), data: {} })).status()).toBe(401)
-    expect((await request.post('/api/auth/set-password', { headers: bearer(token), data: { password: 'hijacked1' } })).status()).toBe(401)
     expect((await request.post('/api/user/change-password', { headers: bearer(token), data: { newPassword: 'hijacked1' } })).status()).toBe(401)
     expect((await request.post('/api/mcp', { data: {} })).status()).toBe(401)
   } finally {
@@ -276,7 +275,7 @@ test('gifts on a list hidden from someone stay out of their MCP results and dige
   const jordan = await createToken(SEED.jordan.id)
 
   const morganApi = await apiAs(SEED.morgan.id)
-  const listRes = await morganApi.post('/api/lists', { data: { name: `E2E hidden ${Date.now()}`, hidden_from: [SEED.sam.id] } })
+  const listRes = await morganApi.post('/api/lists', { data: { name: `E2E hidden ${Date.now()}`, permissions: [{ user_id: SEED.sam.id, can_view: false }] } })
   expect(listRes.ok()).toBe(true)
   const list = await listRes.json()
   const giftName = `E2E secret gift ${Date.now()}`

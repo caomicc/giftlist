@@ -1,6 +1,7 @@
 "use client"
 
 import type { OGData } from "@/hooks/useGiftData"
+import type { Member } from "@/lib/neon"
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -19,20 +20,14 @@ import {
 import { Loader2, Gift, UserX } from 'lucide-react'
 import { useTranslation, formatMessage } from "./i18n-provider"
 import CurrencySelect from "./currency-select"
-import { isCurrency, parsePrice } from "@/lib/currency"
+import { previewPrice } from "@/lib/currency"
 import { toast } from "sonner"
-
-interface User {
-  id: string
-  name: string
-  email: string
-}
 
 interface SuggestGiftDialogProps {
   isOpen: boolean
   onClose: () => void
-  currentUser: User
-  familyMembers: User[]
+  currentUser: Member
+  familyMembers: Member[]
   targetUserId?: string | null // Pre-selected target user
   onSubmit: (suggestion: {
     target_user_id: string
@@ -93,13 +88,12 @@ export default function SuggestGiftDialog({
 
       // Auto-fill fields if empty and OG data exists
       if (data) {
-        const preview = data.price ? parsePrice(data.price) : null
-        const previewCurrency = data.currency ?? preview?.currency
+        const preview = previewPrice(data)
         setFormData((prev) => ({
           ...prev,
           name: !prev.name && data.title ? data.title : prev.name,
-          price: prev.price || preview?.amount || "",
-          currency: !prev.price && isCurrency(previewCurrency) ? previewCurrency : prev.currency,
+          price: prev.price || preview.amount || "",
+          currency: !prev.price && preview.currency ? preview.currency : prev.currency,
           imageUrl: !prev.imageUrl && data.image ? data.image : prev.imageUrl,
         }))
       }

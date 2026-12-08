@@ -6,14 +6,10 @@ import { Edit, Trash2, Check, X } from 'lucide-react';
 import { formatCurrency, getUserLocale } from '@/lib/currency';
 import { useTranslation, formatMessage } from './i18n-provider';
 import { useConfirm } from './confirm-dialog';
+import type { GiftCardPurchase as GiftCardPurchaseRow } from '@/lib/neon';
 
-interface GiftCardPurchase {
-  id: string;
-  purchaser_id: string;
-  purchaser_name: string;
-  amount: string;
-  created_at: string;
-}
+// amount arrives as a numeric string from Postgres
+type GiftCardPurchase = Omit<GiftCardPurchaseRow, 'amount'> & { amount: string; purchaser_name: string };
 
 interface GiftCardContributionsProps {
   giftItemId: string;

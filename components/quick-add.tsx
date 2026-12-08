@@ -1,6 +1,7 @@
 'use client'
 
-import type { NewGiftItem } from '@/hooks/useGiftData'
+import { fetchOGData, type NewGiftItem } from '@/hooks/useGiftData'
+import type { Member, UserList } from '@/lib/neon'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { Check } from 'lucide-react'
@@ -11,28 +12,11 @@ import { toast } from 'sonner'
 import AddGiftForm from './add-gift-form'
 import { useTranslation, formatMessage } from './i18n-provider'
 
-type List = { id: string; name: string; description?: string; is_public: boolean; created_at: string }
-
 type QuickAddProps = {
   lang: string
-  currentUser: { id: string; name: string; email: string }
+  currentUser: Member
   initialUrl: string
   pageTitle: string
-}
-
-async function fetchOGData(url: string) {
-  try {
-    const response = await fetch('/api/og-data', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url }),
-    })
-    if (!response.ok) return null
-    const { ogData } = await response.json()
-    return ogData
-  } catch {
-    return null
-  }
 }
 
 /** The /add page: one form, then a "saved" state that closes itself when opened as a popup. */
@@ -42,7 +26,7 @@ const noSubscribe = () => () => {}
 export default function QuickAdd({ lang, currentUser, initialUrl, pageTitle }: QuickAddProps) {
   const { t } = useTranslation('gifts')
   const tQuick = t.quickAdd || {}
-  const [lists, setLists] = useState<List[] | null>(null)
+  const [lists, setLists] = useState<UserList[] | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [savedTo, setSavedTo] = useState<string | null>(null)
   const [formKey, setFormKey] = useState(0)
@@ -51,7 +35,7 @@ export default function QuickAdd({ lang, currentUser, initialUrl, pageTitle }: Q
 
   useEffect(() => {
     let ignore = false
-    fetch('/api/lists', { credentials: 'include' })
+    fetch('/api/lists')
       .then((res) => (res.ok ? res.json() : []))
       .then((data) => { if (!ignore) setLists(Array.isArray(data) ? data : []) })
       .catch(() => { if (!ignore) setLists([]) })

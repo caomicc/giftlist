@@ -2,32 +2,17 @@ import { NextRequest, NextResponse } from 'next/server'
 import { verifyMagicLink } from '@/lib/auth'
 
 export async function GET(request: NextRequest) {
-  const searchParams = request.nextUrl.searchParams
-  const token = searchParams.get('token')
-  const email = searchParams.get('email')
+  const token = request.nextUrl.searchParams.get('token')
+  const email = request.nextUrl.searchParams.get('email')
+  const signInWith = (error: string) => NextResponse.redirect(new URL(`/auth/signin?error=${error}`, request.url))
 
-  console.log('🔍 API Route - Verifying magic link:', { 
-    token: token?.substring(0, 10) + '...', 
-    email 
-  })
-
-  if (!token || !email) {
-    console.log('❌ Missing token or email')
-    return NextResponse.redirect(new URL('/auth/signin?error=invalid-link', request.url))
-  }
+  if (!token || !email) return signInWith('invalid-link')
 
   try {
-    const user = await verifyMagicLink(token, email)
-    
-    if (!user) {
-      console.log('❌ Verification failed')
-      return NextResponse.redirect(new URL('/auth/signin?error=expired-link', request.url))
-    }
-
-    console.log('✅ Verification successful, redirecting to home')
-    return NextResponse.redirect(new URL('/', request.url))
+    if (!(await verifyMagicLink(token, email))) return signInWith('expired-link')
   } catch (error) {
-    console.error('❌ API Route error:', error)
-    return NextResponse.redirect(new URL('/auth/signin?error=server-error', request.url))
+    console.error('Magic link verification failed:', error)
+    return signInWith('server-error')
   }
+  return NextResponse.redirect(new URL('/', request.url))
 }

@@ -1,56 +1,37 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect } from "react"
 import type { GiftSuggestion } from "@/lib/neon"
-
-// Plain data functions (no React state), so effects can call them and set state in callbacks.
-async function getSuggestionsJson(type: string) {
-  const response = await fetch(`/api/gift-suggestions?type=${type}`, { credentials: 'include' })
-  if (response.ok) return response.json()
-  if (response.status !== 401) console.warn(`Suggestions (${type}) fetch failed with status:`, response.status)
-  return null // 401: signed out
-}
 
 async function getSuggestions(type: 'incoming' | 'outgoing'): Promise<GiftSuggestion[]> {
   try {
-    return ((await getSuggestionsJson(type))?.suggestions ?? []) as GiftSuggestion[]
+    const response = await fetch(`/api/gift-suggestions?type=${type}`)
+    if (response.ok) return (await response.json()).suggestions
+    if (response.status !== 401) console.warn(`Suggestions (${type}) fetch failed with status:`, response.status)
   } catch (err) {
     console.warn(`Failed to fetch ${type} suggestions:`, err)
-    return []
   }
+  return []
 }
 
-async function getPendingCount(): Promise<number> {
-  try {
-    return (await getSuggestionsJson('pending_count'))?.count ?? 0
-  } catch (err) {
-    console.warn('Failed to fetch pending count:', err)
-    return 0
-  }
+/** Sends a request to /api/gift-suggestions; throws on failure (callers show their own message). */
+async function send(method: string, body?: unknown, query = '') {
+  const response = await fetch(`/api/gift-suggestions${query}`, {
+    method,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (!response.ok) throw new Error(`Suggestion ${method} failed (${response.status})`)
+  return response.json()
 }
-
-const loadAll = () => Promise.all([getSuggestions('incoming'), getSuggestions('outgoing'), getPendingCount()])
 
 export function useSuggestionData() {
   const [incomingSuggestions, setIncomingSuggestions] = useState<GiftSuggestion[]>([])
   const [outgoingSuggestions, setOutgoingSuggestions] = useState<GiftSuggestion[]>([])
-  const [pendingCount, setPendingCount] = useState(0)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
 
-  const applyAll = ([incoming, outgoing, count]: Awaited<ReturnType<typeof loadAll>>) => {
-    setIncomingSuggestions(incoming)
-    setOutgoingSuggestions(outgoing)
-    setPendingCount(count)
-  }
+  const setStatus = (id: string, changes: Partial<GiftSuggestion>) =>
+    setIncomingSuggestions((prev) => prev.map((s) => (s.id === id ? { ...s, ...changes } : s)))
 
-  const fetchPendingCount = useCallback(async () => {
-    const count = await getPendingCount()
-    setPendingCount(count)
-    return count
-  }, [])
-
-  // Create a new suggestion
   const createSuggestion = async (suggestion: {
     target_user_id: string
     name?: string
@@ -65,158 +46,43 @@ export function useSuggestionData() {
     og_image?: string
     og_site_name?: string
   }) => {
-    try {
-      const response = await fetch('/api/gift-suggestions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        credentials: 'include',
-        body: JSON.stringify(suggestion),
-      })
-
-      if (!response.ok) {
-        const data = await response.json()
-        throw new Error(data.error || 'Failed to create suggestion')
-      }
-
-      const { suggestion: newSuggestion } = await response.json()
-      setOutgoingSuggestions((prev) => [newSuggestion, ...prev])
-      return newSuggestion as GiftSuggestion
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create suggestion")
-      throw err
-    }
+    const { suggestion: newSuggestion } = await send('POST', suggestion)
+    setOutgoingSuggestions((prev) => [newSuggestion, ...prev])
   }
 
-  // Approve a suggestion
   const approveSuggestion = async (suggestionId: string, listId: string) => {
-    try {
-      const response = await fetch('/api/gift-suggestions', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        credentials: 'include',
-        body: JSON.stringify({
-          id: suggestionId,
-          action: 'approve',
-          list_id: listId,
-        }),
-      })
-
-      if (!response.ok) {
-        const data = await response.json()
-        throw new Error(data.error || 'Failed to approve suggestion')
-      }
-
-      const { giftItem } = await response.json()
-
-      // Update local state
-      setIncomingSuggestions((prev) =>
-        prev.map((s) =>
-          s.id === suggestionId ? { ...s, status: 'approved' as const } : s
-        )
-      )
-      setPendingCount((prev) => Math.max(0, prev - 1))
-
-      return giftItem
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to approve suggestion")
-      throw err
-    }
+    await send('PUT', { id: suggestionId, action: 'approve', list_id: listId })
+    setStatus(suggestionId, { status: 'approved' })
   }
 
-  // Deny a suggestion
   const denySuggestion = async (suggestionId: string, denialReason?: string) => {
-    try {
-      const response = await fetch('/api/gift-suggestions', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        credentials: 'include',
-        body: JSON.stringify({
-          id: suggestionId,
-          action: 'deny',
-          denial_reason: denialReason,
-        }),
-      })
-
-      if (!response.ok) {
-        const data = await response.json()
-        throw new Error(data.error || 'Failed to deny suggestion')
-      }
-
-      // Update local state
-      setIncomingSuggestions((prev) =>
-        prev.map((s) =>
-          s.id === suggestionId
-            ? { ...s, status: 'denied' as const, denial_reason: denialReason || null }
-            : s
-        )
-      )
-      setPendingCount((prev) => Math.max(0, prev - 1))
-
-      return true
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to deny suggestion")
-      throw err
-    }
+    await send('PUT', { id: suggestionId, action: 'deny', denial_reason: denialReason })
+    setStatus(suggestionId, { status: 'denied', denial_reason: denialReason || null })
   }
 
-  // Delete a pending suggestion (only for suggester)
+  // Only the suggester can delete, and only while it's pending
   const deleteSuggestion = async (suggestionId: string) => {
-    try {
-      const response = await fetch(`/api/gift-suggestions?id=${suggestionId}`, {
-        method: 'DELETE',
-        credentials: 'include',
-      })
-
-      if (!response.ok) {
-        const data = await response.json()
-        throw new Error(data.error || 'Failed to delete suggestion')
-      }
-
-      setOutgoingSuggestions((prev) => prev.filter((s) => s.id !== suggestionId))
-      return true
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to delete suggestion")
-      throw err
-    }
+    await send('DELETE', undefined, `?id=${suggestionId}`)
+    setOutgoingSuggestions((prev) => prev.filter((s) => s.id !== suggestionId))
   }
 
-  // Refetch all data
-  const refetch = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      applyAll(await loadAll())
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  // Initial data fetch (loading starts true)
   useEffect(() => {
     let ignore = false
-    loadAll()
-      .then(results => { if (!ignore) applyAll(results) })
-      .finally(() => { if (!ignore) setLoading(false) })
+    Promise.all([getSuggestions('incoming'), getSuggestions('outgoing')]).then(([incoming, outgoing]) => {
+      if (ignore) return
+      setIncomingSuggestions(incoming)
+      setOutgoingSuggestions(outgoing)
+    })
     return () => { ignore = true }
   }, [])
 
   return {
     incomingSuggestions,
     outgoingSuggestions,
-    pendingCount,
-    loading,
-    error,
+    pendingCount: incomingSuggestions.filter((s) => s.status === 'pending').length,
     createSuggestion,
     approveSuggestion,
     denySuggestion,
     deleteSuggestion,
-    fetchPendingCount,
-    refetch,
   }
 }

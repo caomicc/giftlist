@@ -2,9 +2,11 @@ import { NextRequest } from 'next/server'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { z } from 'zod'
-import { getApiUser, type User } from '@/lib/auth'
+import { getApiUser } from '@/lib/auth'
+import type { User } from '@/lib/neon'
 import { unauthorized, isSurpriseForViewer, type GiftRow } from '@/lib/gift-privacy'
-import { isCurrency, parsePrice } from '@/lib/currency'
+import { isCurrency, previewPrice } from '@/lib/currency'
+import type { OGData } from '@/hooks/useGiftData'
 import * as giftItems from '../gift-items/route'
 import * as lists from '../lists/route'
 import * as listById from '../lists/[id]/route'
@@ -144,14 +146,13 @@ function buildServer(user: User) {
 
     // Same link preview the add form uses; a failed preview just means fewer details
     const og: Row = link ? (await call(ogData.POST, '/api/og-data', { url: link }).catch(() => null))?.ogData ?? {} : {}
-    const ogPrice = typeof og.price === 'string' ? parsePrice(og.price) : null
-    const ogCurrency = (og.currency as string | null) ?? ogPrice?.currency
+    const preview = previewPrice(og as OGData)
 
     const { giftItem } = await call(giftItems.POST, '/api/gift-items', {
       name: name?.trim() || og.title || link,
       description: description || undefined,
-      price: price || ogPrice?.amount || undefined,
-      currency: currency || (isCurrency(ogCurrency) ? ogCurrency : undefined),
+      price: price || preview.amount || undefined,
+      currency: currency || preview.currency || undefined,
       link: link || undefined,
       // The website shows og_image ahead of image_url, so an explicit picture replaces the scraped one
       image_url: image_url || og.image || undefined,

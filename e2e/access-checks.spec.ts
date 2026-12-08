@@ -9,11 +9,11 @@ test('a magic-link user can set a first password, but not replace one', async ()
   const { id, email } = SEED.morgan
   const api = await apiAs(id)
   try {
-    expect((await api.post('/api/auth/set-password', { data: { password: 'first-pass1' } })).status()).toBe(200)
+    expect((await api.post('/api/user/change-password', { data: { newPassword: 'first-pass1' } })).status()).toBe(200)
     expect((await api.post('/api/auth/signin-password', { data: { email, password: 'first-pass1' } })).status()).toBe(200)
 
-    // A second call would let anyone holding a session take over the account
-    expect((await api.post('/api/auth/set-password', { data: { password: 'hijacked-1' } })).status()).toBe(409)
+    // Without the current one, a second call would let anyone holding a session take over the account
+    expect((await api.post('/api/user/change-password', { data: { newPassword: 'hijacked-1' } })).status()).toBe(409)
     expect((await api.post('/api/auth/signin-password', { data: { email, password: 'first-pass1' } })).status()).toBe(200)
   } finally {
     await api.dispose()
@@ -73,7 +73,7 @@ test.describe('gifts on a list hidden from you', () => {
     owner = await apiAs(SEED.morgan.id)
     sam = await apiAs(SEED.sam.id)
     // Every worker runs this; list names must be unique per owner
-    const res = await owner.post('/api/lists', { data: { name: `E2E hidden from Sam ${randomUUID()}`, hidden_from: [SEED.sam.id] } })
+    const res = await owner.post('/api/lists', { data: { name: `E2E hidden from Sam ${randomUUID()}`, permissions: [{ user_id: SEED.sam.id, can_view: false }] } })
     expect(res.status(), await res.text()).toBe(201)
     listId = (await res.json()).id
     const add = async (data: object) =>
@@ -128,4 +128,26 @@ test.describe('gifts on a list hidden from you', () => {
       await jordan.dispose()
     }
   })
+})
+
+test('API routes answer a signed-out request with 401, never a sign-in redirect', async ({ request }) => {
+  for (const path of ['/api/gift-item-comments?gift_item_id=x', '/api/lists/x', '/api/lists/x/permissions', '/api/gift-suggestions']) {
+    const res = await request.get(path, { maxRedirects: 0 })
+    expect(res.status(), path).toBe(401)
+  }
+})
+
+test('a new list stores only its visibility exceptions', async () => {
+  const morgan = await apiAs(SEED.morgan.id)
+  const res = await morgan.post('/api/lists', { data: { name: `E2E rules ${randomUUID()}`, permissions: [{ user_id: SEED.sam.id, can_view: false }] } })
+  expect(res.status(), await res.text()).toBe(201)
+  const listId = (await res.json()).id
+  try {
+    const rows = await sql`SELECT user_id, can_view FROM list_permissions WHERE list_id = ${listId}`
+    expect(rows).toEqual([{ user_id: SEED.sam.id, can_view: false }])
+    expect((await morgan.post('/api/lists', { data: { name: 'x', permissions: [{ user_id: SEED.sam.id }] } })).status()).toBe(400)
+  } finally {
+    await sql`DELETE FROM lists WHERE id = ${listId}`
+    await morgan.dispose()
+  }
 })

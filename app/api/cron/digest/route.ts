@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { sql } from '@/lib/neon'
+import { canView } from '@/lib/gift-privacy'
 import { sendNewItemsDigest, type DigestItem } from '@/lib/email'
-import { isValidLocale, defaultLocale } from '@/lib/i18n'
+import { isValidLocale, defaultLocale } from '@/lib/i18n-config'
 
 /**
  * Daily email of new gifts, run by Vercel Cron (vercel.json), which sends
@@ -17,7 +18,6 @@ export async function GET(request: NextRequest) {
   }
 
   // Each recipient gets gifts other people added, on lists that recipient can see.
-  // The visibility rule is copied from app/api/gift-items/route.ts (GET); keep the two in step.
   // e2e/agent-access.spec.ts checks that a hidden list stays out of the digest.
   const rows = await sql`
     SELECT
@@ -33,20 +33,10 @@ export async function GET(request: NextRequest) {
     JOIN gift_items gi ON gi.owner_id <> u.id
     JOIN lists l ON gi.list_id = l.id
     LEFT JOIN users u_owner ON gi.owner_id = u_owner.id
-    LEFT JOIN list_permissions lp ON l.id = lp.list_id AND lp.user_id = u.id
     WHERE u.digest_opt_in
     AND gi.created_at > NOW() - INTERVAL '24 hours'
     AND gi.archived = FALSE
-    AND (
-      l.owner_id = u.id
-      OR (lp.can_view = TRUE)
-      OR (
-        lp.user_id IS NULL AND (
-          NOT EXISTS (SELECT 1 FROM list_permissions lp2 WHERE lp2.list_id = l.id)
-          OR NOT EXISTS (SELECT 1 FROM list_permissions lp2 WHERE lp2.list_id = l.id AND lp2.can_view = TRUE)
-        )
-      )
-    )
+    AND ${canView(sql`u.id`)}
     ORDER BY u.id, u_owner.name, gi.created_at
   `
 

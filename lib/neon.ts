@@ -22,6 +22,9 @@ export type User = {
   preferred_locale?: string
 }
 
+/** A family member as the UI passes them around. */
+export type Member = Pick<User, 'id' | 'name' | 'email'>
+
 export type List = {
   id: string
   name: string
@@ -32,14 +35,14 @@ export type List = {
   updated_at: string
 }
 
-export type ListPermission = {
-  id: string
-  list_id: string
-  user_id: string
-  can_view: boolean
-  created_at: string
-  updated_at: string
-}
+/** One of your own lists, as GET /api/lists returns it. */
+export type UserList = List & { item_count?: number }
+
+/**
+ * A list's visibility rules as stored: only the exceptions. All `can_view: false` = hidden from those
+ * people; any `can_view: true` = visible only to those people (see canView in gift-privacy.ts); none = visible to all.
+ */
+export type ListPermissionInput = { user_id: string; can_view: boolean }
 
 export type Priority = 'high' | 'medium' | 'low'
 
@@ -89,17 +92,6 @@ export type GiftInterest = {
   gift_item_id: string
   user_id: string
   created_at: string
-}
-
-export type AmazonProduct = {
-  asin: string
-  url: string
-  title: string | null
-  description: string | null
-  image_url: string | null
-  price: string | null
-  currency: string | null
-  updated_at: string
 }
 
 export type GiftItemComment = {

@@ -39,258 +39,82 @@ export type NewGiftItem = {
 /** Body for PUT /api/gift-items (besides the id). */
 export type GiftItemUpdate = Partial<Omit<NewGiftItem, 'owner_id'>>
 
+const postJson = (url: string, body: unknown, method = 'POST') =>
+  fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+
+/** A link preview, or null when the page can't be read (the form then just has fewer details). */
+export async function fetchOGData(url: string): Promise<OGData | null> {
+  try {
+    const response = await postJson('/api/og-data', { url })
+    return response.ok ? (await response.json()).ogData : null
+  } catch (err) {
+    console.warn('Failed to fetch OG data for URL:', url, err)
+    return null
+  }
+}
+
+async function getList<T>(url: string, key: string): Promise<T[]> {
+  const response = await fetch(url)
+  if (!response.ok) throw new Error(`Failed to fetch ${url}`)
+  return (await response.json())[key]
+}
+
+const loadAll = () => Promise.all([
+  getList<User>('/api/family-members', 'users'),
+  getList<GiftItem>('/api/gift-items', 'giftItems'),
+])
+
 export function useGiftData() {
   const [users, setUsers] = useState<User[]>([])
   const [giftItems, setGiftItems] = useState<GiftItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  // Fetch users
-  const fetchUsers = async () => {
-    try {
-      const response = await fetch('/api/family-members')
-      if (!response.ok) throw new Error('Failed to fetch users')
-      const { users } = await response.json()
-      setUsers(users as User[])
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to fetch users")
+  // State is only set in promise callbacks, so the effect below never sets it synchronously
+  const refetch = () => loadAll()
+    .then(([users, giftItems]) => { setUsers(users); setGiftItems(giftItems) })
+    .catch(err => setError(err instanceof Error ? err.message : 'Failed to load'))
+
+  /** Merges a gift row the API sent back into the list. */
+  const mergeGift = (giftItem: Partial<GiftItem> & { id: string }) =>
+    setGiftItems((prev) => prev.map((item) => (item.id === giftItem.id ? { ...item, ...giftItem } : item)))
+
+  /** PUT /api/gift-items; failures throw with the HTTP status (403 = someone else claimed it). */
+  const putGift = async (id: string, body: GiftItemUpdate & { purchased_by?: string | null; archived?: boolean }) => {
+    const response = await postJson('/api/gift-items', { id, ...body }, 'PUT')
+    if (!response.ok) {
+      throw Object.assign(new Error('Failed to update gift item'), { status: response.status })
     }
+    const { giftItem } = await response.json()
+    mergeGift(giftItem)
+    return giftItem as GiftItem
   }
 
-  // Fetch gift items
-  const fetchGiftItems = async () => {
-    try {
-      const response = await fetch('/api/gift-items')
-      if (!response.ok) throw new Error('Failed to fetch gift items')
-      const { giftItems } = await response.json()
-      setGiftItems(giftItems as GiftItem[])
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to fetch gift items")
-    }
-  }
-
-  // Add gift item
   const addGiftItem = async (item: NewGiftItem) => {
-    try {
-      const response = await fetch('/api/gift-items', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(item),
-      })
-
-      if (!response.ok) throw new Error('Failed to add gift item')
-      const { giftItem } = await response.json()
-
-      setGiftItems((prev) => [giftItem, ...prev])
-      return giftItem as GiftItem
-    } catch (err) {
-      throw err
-    }
+    const response = await postJson('/api/gift-items', item)
+    if (!response.ok) throw new Error('Failed to add gift item')
+    const { giftItem } = await response.json()
+    setGiftItems((prev) => [giftItem, ...prev])
+    return giftItem as GiftItem
   }
 
-  // Update gift item
-  const updateGiftItem = async (itemId: string, updates: GiftItemUpdate) => {
-    try {
-      const response = await fetch('/api/gift-items', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ id: itemId, ...updates }),
-      })
-
-      if (!response.ok) throw new Error('Failed to update gift item')
-      const { giftItem } = await response.json()
-
-      setGiftItems((prev) => prev.map((item) => (item.id === itemId ? { ...item, ...giftItem } : item)))
-      return giftItem as GiftItem
-    } catch (err) {
-      throw err
-    }
-  }
-
-  // Remove gift item
   const removeGiftItem = async (itemId: string) => {
-    try {
-      const response = await fetch(`/api/gift-items?id=${itemId}`, {
-        method: 'DELETE',
-      })
-
-      if (!response.ok) throw new Error('Failed to remove gift item')
-      setGiftItems((prev) => prev.filter((item) => item.id !== itemId))
-    } catch (err) {
-      throw err
-    }
+    const response = await fetch(`/api/gift-items?id=${itemId}`, { method: 'DELETE' })
+    if (!response.ok) throw new Error('Failed to remove gift item')
+    setGiftItems((prev) => prev.filter((item) => item.id !== itemId))
   }
 
-  // Mark item as purchased/unpurchased
-  const togglePurchaseStatus = async (itemId: string, purchasedBy: string | null) => {
-    try {
-      const response = await fetch('/api/gift-items', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ id: itemId, purchased_by: purchasedBy }),
-      })
-
-      if (!response.ok) {
-        const err = new Error('Failed to update purchase status') as Error & { status?: number }
-        err.status = response.status
-        throw err
-      }
-      const { giftItem } = await response.json()
-
-      setGiftItems((prev) => prev.map((item) => (item.id === itemId ? { ...item, ...giftItem } : item)))
-      return giftItem as GiftItem
-    } catch (err) {
-      throw err
-    }
+  // The contributor is always the signed-in user (the server takes it from the session)
+  const addGiftCardPurchase = async (giftItemId: string, amount: number) => {
+    const response = await postJson('/api/gift-card-purchases', { gift_item_id: giftItemId, amount })
+    if (!response.ok) throw new Error('Failed to add gift card purchase')
+    const { purchase, giftItem } = await response.json()
+    mergeGift(giftItem)
+    return { purchase, giftItem }
   }
 
-  // Archive/unarchive item
-  /** Archives or restores a gift. Pass `archived` to set it explicitly (undo does: its closure may hold stale items). */
-  const toggleArchiveStatus = async (itemId: string, archived?: boolean) => {
-    try {
-      const currentItem = giftItems.find(item => item.id === itemId)
-      if (!currentItem && archived === undefined) throw new Error('Item not found')
-
-      const response = await fetch('/api/gift-items', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ id: itemId, archived: archived ?? !currentItem?.archived }),
-      })
-
-      if (!response.ok) throw new Error('Failed to update archive status')
-      const { giftItem } = await response.json()
-
-      setGiftItems((prev) => prev.map((item) => (item.id === itemId ? { ...item, ...giftItem } : item)))
-      return giftItem as GiftItem
-    } catch (err) {
-      throw err
-    }
-  }
-
-  // Add gift card purchase
-  const addGiftCardPurchase = async (giftItemId: string, purchaserId: string, amount: number) => {
-    try {
-      const response = await fetch('/api/gift-card-purchases', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          gift_item_id: giftItemId,
-          purchaser_id: purchaserId,
-          amount
-        }),
-      })
-
-      if (!response.ok) throw new Error('Failed to add gift card purchase')
-      const { purchase, giftItem } = await response.json()
-
-      setGiftItems((prev) => prev.map((item) => (item.id === giftItemId ? { ...item, ...giftItem } : item)))
-      return { purchase, giftItem }
-    } catch (err) {
-      throw err
-    }
-  }
-
-  // Edit gift card purchase
-  const editGiftCardPurchase = async (purchaseId: string, amount: number) => {
-    try {
-      const response = await fetch(`/api/gift-card-purchases?id=${purchaseId}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ amount }),
-      })
-
-      if (!response.ok) throw new Error('Failed to edit gift card purchase')
-      const { purchase, giftItem } = await response.json()
-
-      setGiftItems((prev) => prev.map((item) => (item.id === giftItem.id ? { ...item, ...giftItem } : item)))
-      return { purchase, giftItem }
-    } catch (err) {
-      throw err
-    }
-  }
-
-  // Delete gift card purchase
-  const deleteGiftCardPurchase = async (purchaseId: string) => {
-    try {
-      const response = await fetch(`/api/gift-card-purchases?id=${purchaseId}`, {
-        method: 'DELETE',
-      })
-
-      if (!response.ok) throw new Error('Failed to delete gift card purchase')
-      const { giftItem } = await response.json()
-
-      setGiftItems((prev) => prev.map((item) => (item.id === giftItem.id ? { ...item, ...giftItem } : item)))
-      return { giftItem }
-    } catch (err) {
-      throw err
-    }
-  }
-
-  // Get gift card purchases
-  const getGiftCardPurchases = async (giftItemId: string) => {
-    try {
-      const response = await fetch(`/api/gift-card-purchases?gift_item_id=${giftItemId}`)
-      if (!response.ok) throw new Error('Failed to fetch gift card purchases')
-      const { purchases } = await response.json()
-      return purchases
-    } catch (err) {
-      throw err
-    }
-  }
-
-  // Fetch OpenGraph data
-  const fetchOGData = async (url: string): Promise<OGData | null> => {
-    try {
-      const response = await fetch('/api/og-data', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ url }),
-      })
-
-      if (!response.ok) {
-        const errorData = await response.json()
-        throw new Error(errorData.error || 'Failed to fetch OG data')
-      }
-
-      const { ogData } = await response.json()
-      return ogData
-    } catch (err) {
-      console.warn('Failed to fetch OG data for URL:', url, err)
-      // Don't set error state for OG data failures, just log and return null
-      // This allows the form to continue working even if OG data can't be fetched
-      return null
-    }
-  }
-
-  // Initial data fetch
   useEffect(() => {
-    const fetchData = async () => {
-      setLoading(true)
-      setError(null)
-      try {
-        await Promise.all([fetchUsers(), fetchGiftItems()])
-      } catch (err) {
-        console.error("Failed to fetch data", err)
-      } finally {
-        setLoading(false)
-      }
-    }
-
-    fetchData()
+    refetch().finally(() => setLoading(false))
   }, [])
 
   return {
@@ -299,15 +123,13 @@ export function useGiftData() {
     loading,
     error,
     addGiftItem,
-    updateGiftItem,
+    updateGiftItem: (itemId: string, updates: GiftItemUpdate) => putGift(itemId, updates),
     removeGiftItem,
-    togglePurchaseStatus,
-    toggleArchiveStatus,
+    togglePurchaseStatus: (itemId: string, purchasedBy: string | null) => putGift(itemId, { purchased_by: purchasedBy }),
+    // Explicit target state: undo calls this from a closure whose items may be stale
+    toggleArchiveStatus: (itemId: string, archived: boolean) => putGift(itemId, { archived }),
     addGiftCardPurchase,
-    editGiftCardPurchase,
-    deleteGiftCardPurchase,
-    getGiftCardPurchases,
     fetchOGData,
-    refetch: () => Promise.all([fetchUsers(), fetchGiftItems()]),
+    refetch,
   }
 }
