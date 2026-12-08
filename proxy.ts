@@ -1,18 +1,13 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
-import { locales, defaultLocale, isValidLocale } from '@/lib/i18n-config'
+import { locales, isValidLocale, matchLocale } from '@/lib/i18n-config'
 
 const RETURN_TO_COOKIE = 'meep_return_to'
 
-/** The NEXT_LOCALE cookie, else the first supported language in Accept-Language (browsers list them by preference). */
+/** The NEXT_LOCALE cookie, else the browser's preferred supported language. */
 function getLocale(request: NextRequest): string {
   const cookieLocale = request.cookies.get('NEXT_LOCALE')?.value
-  if (isValidLocale(cookieLocale)) return cookieLocale
-
-  return (request.headers.get('accept-language') ?? '')
-    .split(',')
-    .map(lang => lang.trim().slice(0, 2).toLowerCase())
-    .find(isValidLocale) ?? defaultLocale
+  return isValidLocale(cookieLocale) ? cookieLocale : matchLocale(request.headers.get('accept-language'))
 }
 
 export default function proxy(request: NextRequest) {

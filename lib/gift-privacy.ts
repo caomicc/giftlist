@@ -49,8 +49,10 @@ export const canView = (viewer: string | ReturnType<typeof sql>) => sql`(
 /** A request's permissions (ListPermissionInput[] in lib/neon.ts) as JSON for json_to_recordset (missing = none), or null if malformed. */
 export function permissionsJson(value: unknown): string | null {
   if (value == null) return '[]'
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
   const valid = Array.isArray(value) &&
-    value.every(p => typeof p?.user_id === 'string' && typeof p?.can_view === 'boolean')
+    value.every(p => uuid.test(p?.user_id) && typeof p?.can_view === 'boolean') &&
+    new Set(value.map(p => p.user_id.toLowerCase())).size === value.length
   return valid ? JSON.stringify(value) : null
 }
 

@@ -4,6 +4,9 @@ import { unauthorized } from '@/lib/gift-privacy'
 import { sql } from '@/lib/neon'
 import bcrypt from 'bcryptjs'
 
+const alreadySet = () =>
+  NextResponse.json({ error: 'You already have a password; changing it needs the current one.' }, { status: 409 })
+
 /**
  * Sets your first password (magic-link accounts, from /auth/set-password) or changes it.
  * Changing needs the current one, or any session could take over the account.
@@ -25,7 +28,7 @@ export async function POST(request: NextRequest) {
 
   if (user.password_hash) {
     if (!currentPassword) {
-      return NextResponse.json({ error: 'You already have a password. Change it from your profile.' }, { status: 409 })
+      return alreadySet()
     }
     if (!(await bcrypt.compare(currentPassword, user.password_hash))) {
       return NextResponse.json({ error: 'Current password is incorrect' }, { status: 400 })
@@ -33,7 +36,13 @@ export async function POST(request: NextRequest) {
   }
 
   const newPasswordHash = await bcrypt.hash(newPassword, 12)
-  await sql`UPDATE users SET password_hash = ${newPasswordHash} WHERE id = ${session.user.id}`
+  // Only if the hash is still the one checked above: of two first passwords sent at once, one wins
+  const updated = await sql`
+    UPDATE users SET password_hash = ${newPasswordHash}
+    WHERE id = ${session.user.id} AND password_hash IS NOT DISTINCT FROM ${user.password_hash}
+    RETURNING id
+  `
+  if (updated.length === 0) return alreadySet()
 
   return NextResponse.json({ success: true })
 }

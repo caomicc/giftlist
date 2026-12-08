@@ -45,9 +45,14 @@ test('a currency the price text names wins over the stored default', () => {
   assert.deepEqual(parsePrice('$34.99 CAD'), { amount: '34.99', currency: 'CAD' })
 })
 
-test('a link preview’s price: its currency field beats the text, unsupported ones are dropped', () => {
+test('a link preview’s price: its currency field beats the text', () => {
   assert.deepEqual(previewPrice({ price: '£12.50', currency: 'EUR' }), { amount: '12.50', currency: 'EUR' })
   assert.deepEqual(previewPrice({ price: '29.99 GBP' }), { amount: '29.99', currency: 'GBP' })
-  assert.deepEqual(previewPrice({ price: '10', currency: 'JPY' }), { amount: '10', currency: null })
+  assert.deepEqual(previewPrice({ price: '19.99', currency: 'usd' }), { amount: '19.99', currency: 'USD' }) // meta tags aren't always upper case
   assert.deepEqual(previewPrice(null), { amount: null, currency: null })
+})
+
+test('a preview price in a currency we can’t store is dropped, not saved as dollars', () => {
+  assert.deepEqual(previewPrice({ price: '10', currency: 'JPY' }), { amount: null, currency: null })
+  assert.deepEqual(previewPrice({ price: '1500 JPY' }), { amount: null, currency: null })
 })

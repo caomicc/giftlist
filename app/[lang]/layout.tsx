@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { getAllDictionaries } from "@/lib/i18n";
-import { locales, type Locale } from "@/lib/i18n-config";
+import { locales, isValidLocale } from "@/lib/i18n-config";
 import { UserMenuWrapper } from "@/components/user-menu-wrapper";
 import { I18nProvider } from "@/components/i18n-provider";
 import { LocaleSwitcher } from "@/components/locale-switcher";
@@ -27,8 +28,9 @@ export default async function LangLayout({
   children: React.ReactNode;
   params: Promise<{ lang: string }>;
 }) {
-  const { lang: langParam } = await params;
-  const lang = langParam as Locale;
+  const { lang } = await params;
+  // The proxy skips paths with a dot, so /robots.txt arrives here as a locale
+  if (!isValidLocale(lang)) notFound();
   const translations = await getAllDictionaries(lang);
 
   return (

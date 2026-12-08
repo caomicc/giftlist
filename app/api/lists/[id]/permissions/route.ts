@@ -25,7 +25,9 @@ export async function PUT(request: Request, { params }: Params) {
   const user = await getApiUser()
   if (!user) return unauthorized()
   const { id } = await params
-  const rules = permissionsJson((await request.json()).permissions)
+  const { permissions } = await request.json()
+  // Required here: a missing array must not wipe the rules (no rules = visible to everyone)
+  const rules = Array.isArray(permissions) ? permissionsJson(permissions) : null
   if (rules === null) {
     return NextResponse.json({ error: 'Invalid permissions' }, { status: 400 })
   }

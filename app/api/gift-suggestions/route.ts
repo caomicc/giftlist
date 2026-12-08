@@ -153,6 +153,8 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({ suggestion: suggestion[0] })
 }
 
+const alreadyProcessed = () => NextResponse.json({ error: 'Suggestion has already been processed' }, { status: 400 })
+
 export async function PUT(request: NextRequest) {
   const currentUser = await getApiUser()
   if (!currentUser) return unauthorized()
@@ -191,12 +193,7 @@ export async function PUT(request: NextRequest) {
   }
 
   // Can only modify pending suggestions
-  if (suggestion.status !== 'pending') {
-    return NextResponse.json(
-      { error: 'Suggestion has already been processed' },
-      { status: 400 }
-    )
-  }
+  if (suggestion.status !== 'pending') return alreadyProcessed()
 
   if (action === 'approve') {
     if (!list_id) {
@@ -218,68 +215,44 @@ export async function PUT(request: NextRequest) {
       )
     }
 
-    // Create the gift item from suggestion
-    const giftItem = await sql`
+    // Claim the suggestion and add the gift in one statement: approving twice at once adds it once
+    const [giftItem] = await sql`
+      WITH claimed AS (
+        UPDATE gift_suggestions
+        SET status = 'approved', updated_at = NOW()
+        WHERE id = ${id} AND status = 'pending'
+        RETURNING *
+      )
       INSERT INTO gift_items (
-        name,
-        description,
-        price,
-        currency,
-        link,
-        image_url,
-        owner_id,
-        list_id,
-        suggested_by_id,
-        is_anonymous_suggestion,
-        og_title,
-        og_description,
-        og_image,
-        og_site_name
+        name, description, price, currency, link, image_url, owner_id, list_id,
+        suggested_by_id, is_anonymous_suggestion, og_title, og_description, og_image, og_site_name
       )
-      VALUES (
-        ${suggestion.name},
-        ${suggestion.description},
-        ${suggestion.price},
-        ${suggestion.currency},
-        ${suggestion.link},
-        ${suggestion.image_url},
-        ${currentUser.id},
-        ${list_id},
-        ${suggestion.suggested_by_id},
-        ${suggestion.is_anonymous},
-        ${suggestion.og_title},
-        ${suggestion.og_description},
-        ${suggestion.og_image},
-        ${suggestion.og_site_name}
-      )
+      SELECT
+        name, description, price, currency, link, image_url, ${currentUser.id}::uuid, ${list_id}::uuid,
+        suggested_by_id, is_anonymous, og_title, og_description, og_image, og_site_name
+      FROM claimed
       RETURNING *
     `
-
-    // Update suggestion status
-    await sql`
-      UPDATE gift_suggestions
-      SET status = 'approved', updated_at = NOW()
-      WHERE id = ${id}
-    `
-
+    if (!giftItem) return alreadyProcessed()
 
     return NextResponse.json({
       success: true,
-      giftItem: giftItem[0],
+      giftItem,
       message: 'Suggestion approved and added to your list'
     })
   }
 
   if (action === 'deny') {
-    // Update suggestion status with optional reason
-    await sql`
+    const denied = await sql`
       UPDATE gift_suggestions
       SET
         status = 'denied',
         denial_reason = ${denial_reason || null},
         updated_at = NOW()
-      WHERE id = ${id}
+      WHERE id = ${id} AND status = 'pending'
+      RETURNING id
     `
+    if (denied.length === 0) return alreadyProcessed()
 
     // Send denial notification to suggester
     try {
